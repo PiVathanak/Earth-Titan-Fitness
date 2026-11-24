@@ -7,6 +7,10 @@ services:
     environment:
       - PORT=5173
       - VITE_API_URL=http://localhost:3000
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      - ./Earth-Titan-Fitness:/app
+      - /app/node_modules
     depends_on:
       - backend
 
@@ -17,3 +21,6 @@ services:
       - "3000:3000"
     environment:
       - PORT=3000
+    volumes:
+      - ./api:/app
+      - /app/node_modules

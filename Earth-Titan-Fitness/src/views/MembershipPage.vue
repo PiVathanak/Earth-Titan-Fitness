@@ -554,12 +554,6 @@ function copyId() {
                     <p class="font-body-sm text-body-sm text-secondary">
                       {{ branch.address }}
                     </p>
-                    <div
-                      class="flex items-center gap-2 pt-1 font-label-caps text-label-caps text-secondary uppercase"
-                    >
-                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                      <span>Unlimited Network Access</span>
-                    </div>
                   </div>
                   <span class="p-1 rounded-full bg-surface-container text-emerald-400">
                     <span class="material-symbols-outlined text-xl">check_circle</span>
