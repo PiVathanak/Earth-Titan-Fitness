@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import logoUrl from '@/images/logo.png'
 
 const branchLogistics = [
-  'Downtown Titanium Flagship',
-  'Northside Ironworks',
-  'East Harbor Performance',
-  'West End Powerhouse',
+  'BKK1 Titanium Flagship',
+  'Toul Kork Heavy Athletics',
+  'Chroy Changvar Powerhouse',
+  'Koh Pich Metro Core',
 ]
 
-const complianceLinks = ['Safety Protocols', 'Privacy & Data Security', 'Membership Terms']
+const complianceLinks = [
+  { label: 'Safety Protocols', slug: 'safety-protocols' },
+  { label: 'Privacy & Data Security', slug: 'privacy' },
+  { label: 'Membership Terms', slug: 'terms' },
+]
 </script>
 
 <template>
@@ -30,8 +35,8 @@ const complianceLinks = ['Safety Protocols', 'Privacy & Data Security', 'Members
             >
           </div>
           <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-            Elite strength infrastructure and facility operational system. Built for maximum human
-            performance and unyielding athletic endurance.
+            Elite strength infrastructure and facility operational system in Phnom Penh. Built for
+            maximum human performance and unyielding athletic endurance.
           </p>
         </div>
 
@@ -43,7 +48,7 @@ const complianceLinks = ['Safety Protocols', 'Privacy & Data Security', 'Members
             24/7 Facility Response Line:
           </p>
           <p class="font-stat-lg text-stat-lg text-primary-container tracking-tight">
-            1-800-TITAN-911
+            +855 23 888 911
           </p>
           <p class="font-body-sm text-body-sm text-on-surface-variant">
             Duty Commander Hotline for Branch Outages and Medical Incident Lockdowns.
@@ -64,8 +69,12 @@ const complianceLinks = ['Safety Protocols', 'Privacy & Data Security', 'Members
             Compliance &amp; Security
           </h3>
           <ul class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant">
-            <li v-for="link in complianceLinks" :key="link">
-              <a class="hover:text-on-surface transition-colors" href="#">{{ link }}</a>
+            <li v-for="link in complianceLinks" :key="link.slug">
+              <RouterLink
+                class="hover:text-on-surface transition-colors"
+                :to="{ name: 'coming-soon', params: { slug: link.slug } }"
+                >{{ link.label }}</RouterLink
+              >
             </li>
           </ul>
         </div>
@@ -75,7 +84,7 @@ const complianceLinks = ['Safety Protocols', 'Privacy & Data Security', 'Members
         class="pt-space-lg border-t border-surface-container-high flex flex-col md:flex-row items-center justify-between gap-space-md text-center md:text-left"
       >
         <span class="font-label-sm text-label-sm text-on-surface-variant"
-          >© 2024 Earth-Titan Fitness Holdings LLC. Industrial Strength Platform. All rights
+          >© 2026 Earth-Titan Fitness Cambodia Co., Ltd. Phnom Penh, Cambodia. All rights
           reserved.</span
         >
       </div>

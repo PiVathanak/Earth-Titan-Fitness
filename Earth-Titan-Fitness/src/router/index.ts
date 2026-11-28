@@ -6,6 +6,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Roles allowed to open the page. Omit for public pages. */
     roles?: UserRole[]
+    /** Identifier used by ComingSoonPage to customize its heading and preview. */
+    section?: string
   }
 }
 
@@ -56,6 +58,23 @@ const router = createRouter({
       name: 'employee-status',
       component: () => import('../views/EmployeeStatusPage.vue'),
       meta: { roles: ['employee', 'admin'] },
+    },
+    {
+      path: '/supplements',
+      name: 'supplements',
+      component: () => import('../views/ComingSoonPage.vue'),
+      meta: { section: 'supplements' },
+    },
+    {
+      path: '/food-and-beverages',
+      name: 'food-and-beverages',
+      component: () => import('../views/ComingSoonPage.vue'),
+      meta: { section: 'food-and-beverages' },
+    },
+    {
+      path: '/coming-soon/:slug?',
+      name: 'coming-soon',
+      component: () => import('../views/ComingSoonPage.vue'),
     },
     {
       // Catch-all 404 — must stay last

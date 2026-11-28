@@ -13,8 +13,8 @@ const navLinks = [
   { label: 'Home', path: 'home', href: '/' },
   { label: 'About', path: 'about', href: '/about' },
   { label: 'Our Branches', path: 'our-branches', href: '/branches' },
-  { label: 'Supplements', path: 'supplements', href: '#supplements' },
-  { label: 'Food & Beverages', path: 'food-and-beverages', href: '#food-beverages' },
+  { label: 'Supplements', path: 'supplements', href: '/supplements' },
+  { label: 'Food & Beverages', path: 'food-and-beverages', href: '/food-and-beverages' },
   { label: 'Membership', path: 'membership', href: '/membership', locked: true },
 ]
 

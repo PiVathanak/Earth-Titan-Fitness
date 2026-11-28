@@ -87,7 +87,7 @@ function logout() {
       <div>
         <div class="brand"><span class="brand-mark">ET</span><span>EARTH-TITAN<br /><b>FITNESS</b></span></div>
         <div class="facility"><span>FACILITY STATION</span><strong>Downtown Iron Gym</strong><i /></div>
-        <nav><a class="active" href="#check-in">⌗ <span>Rapid Check-In</span></a><a href="#registration">♟ <span>Walk-In Registration</span></a></nav>
+        <nav><a class="active" href="#check-in">⌗ <span>Rapid Check-In</span></a><a href="/coming-soon/walk-in-registration" @click.prevent="router.push('/coming-soon/walk-in-registration')">♟ <span>Walk-In Registration</span></a></nav>
       </div>
       <div class="sidebar-footer"><strong>{{ auth.user?.name ?? 'Desk Staff' }}</strong><small>{{ auth.role === 'admin' ? 'Gym Administrator' : 'Desk Commander' }}</small><button class="logout-button" type="button" @click="logout">↪ Logout</button></div>
     </aside>

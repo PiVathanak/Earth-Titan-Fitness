@@ -5,9 +5,11 @@ import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import { useBranchesStore } from '@/stores/branches'
 import { toBranchCard } from '@/utils/branchView'
+import mapImage from '@/images/Map.png'
 
-// Images: left blank for now
-const mapBg = ''
+const mapBg = mapImage
+const mapDirectionsUrl =
+  'https://www.google.com/maps/search/gym+in+Phnom+Penh,+Cambodia/@11.5821629,104.8931957,15.54z?entry=ttu&g_ep=EgoyMDI2MTEyMy4wIKXMDSoASAFQAw%3D%3D'
 
 const store = useBranchesStore()
 onMounted(() => store.fetchAll())
@@ -356,12 +358,15 @@ const filteredBranches = computed(() => {
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    class="px-space-md py-2 rounded bg-surface-container-high text-on-surface font-label-caps text-label-caps uppercase hover:bg-surface-bright transition-colors text-center"
+                  <a
+                    :href="mapDirectionsUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="px-space-md py-2 rounded bg-surface-container-high text-on-surface font-label-caps text-label-caps uppercase hover:bg-primary-container hover:text-on-primary-container transition-colors text-center inline-flex items-center justify-center gap-1.5"
                   >
-                    Expand Tactical Grid
-                  </button>
+                    <span class="material-symbols-outlined text-base">directions</span>
+                    Map Direction
+                  </a>
                 </div>
               </div>
             </div>
@@ -381,7 +386,7 @@ const filteredBranches = computed(() => {
                     Branch Manager Dispatch
                   </h3>
                   <p class="font-body-sm text-body-sm text-secondary mt-1">
-                    For urgent equipment hazards, biometric locker failures, emergency facility
+                    For urgent equipment hazards, password locker failures, emergency facility
                     lockouts, or operational medical alerts.
                   </p>
                 </div>
@@ -391,7 +396,7 @@ const filteredBranches = computed(() => {
                       >Regional Ops Chief</span
                     >
                     <span class="font-body-sm-bold text-body-sm-bold text-on-surface"
-                      >Col. David Stone</span
+                      >Mr Sok Sela</span
                     >
                   </div>
                   <div class="flex items-center justify-between">
@@ -399,15 +404,15 @@ const filteredBranches = computed(() => {
                       >Direct Secure Line</span
                     >
                     <span class="font-headline-sm text-headline-sm text-primary-container"
-                      >(555) 019-9110</span
+                      >(+855) 70-670-403</span
                     >
                   </div>
                   <div class="flex items-center justify-between">
                     <span class="font-label-caps text-label-caps uppercase text-secondary"
-                      >Radio Frequency</span
+                      >Telegram account</span
                     >
                     <span class="font-body-sm-bold text-body-sm-bold text-on-surface"
-                      >Ch. 4 (TacNet 148.2)</span
+                      >(+855) 70-671-302</span
                     >
                   </div>
                 </div>

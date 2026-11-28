@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
           <button :class="{ active: activeOverview === 'employees' }" type="button" @click="selectOverview('employees')">▣ <span>Employee Overview</span></button>
           <button :class="{ active: activeOverview === 'members' }" type="button" @click="selectOverview('members')">♟ <span>Member Overview</span></button>
           <button :class="{ active: activeOverview === 'branches' }" type="button" @click="selectOverview('branches')">▤ <span>Branch Overview</span></button>
-          <button type="button">⌁ <span>Financial & Member Analytics</span></button>
+          <button type="button" @click="router.push('/coming-soon/analytics')">⌁ <span>Financial & Member Analytics</span></button>
         </nav>
       </div>
       <div class="sidebar-footer"><strong>{{ auth.user?.name ?? 'Administrator' }}</strong><small>Gym Administrator</small><button class="logout-button" type="button" @click="logout">↪ Logout</button></div>
