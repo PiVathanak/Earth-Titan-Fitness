@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
-import branch1 from '@/images/branch1-1.png'
-import branch2 from '@/images/branch1-2.png'
-import branch3 from '@/images/branch1-3.png'
+import { useBranchesStore } from '@/stores/branches'
+import { toBranchCard } from '@/utils/branchView'
+import { todayIso } from '@/utils/membership'
 import branch4 from '@/images/branch1-4.png'
 
 const heroBg = branch4
+const branchStore = useBranchesStore()
+onMounted(() => {
+  branchStore.fetchAll()
+})
 
 // Branch filter: 'all' shows everything, 'open' shows only branches that are open now
-const filter = ref('all')
+const filter = ref<'all' | 'open'>('all')
 
-const heroMetrics = [
+const heroMetrics = computed(() => [
   {
     label: 'Global Facilities',
-    value: '5',
+    value: String(branchStore.items.length || 4),
     suffix: {
       type: 'text',
       text: 'TIER',
@@ -54,7 +58,7 @@ const heroMetrics = [
     },
     sub: 'Contract Locks & Fees',
   },
-]
+])
 
 const pillars = [
   {
@@ -87,56 +91,40 @@ const pillars = [
   },
 ]
 
-const branches = [
-  {
-    name: 'Downtown Titanium Flagship',
-    address: '108 Ironworks Blvd, Central Metro',
-    src: branch1,
-    alt: 'Expansive multi-tier dark athletic gym with heavy dumbbell racks, powerlifting platforms, high industrial ceilings with exposed ductwork, and lifters training under dramatic red and warm spotlighting.',
-    status: 'open',
-    statusLabel: 'OPEN NOW',
-    statusClass: 'text-emerald-400',
-    dotClass: 'bg-emerald-500 animate-ping',
-    tier: 'HQ Tier 1',
-    hoursLabel: 'Operating Shift',
-    hours: '05:00 - 23:00',
-    hoursClass: 'text-on-surface',
-    tags: ['Eleiko Certified', 'Cryo Sauna', '12 Racks'],
-  },
-  {
-    name: 'Northside Heavy Athletics',
-    address: '454 Olympic Way, North District',
-    src: branch2,
-    alt: 'Heavy weight room with row upon row of matte black Olympic lifting platforms, bumper plates lined up neatly, athlete chalking hands, dark stone concrete architecture.',
-    status: 'open',
-    statusLabel: 'OPEN NOW',
-    statusClass: 'text-emerald-400',
-    dotClass: 'bg-emerald-500 animate-ping',
-    tier: 'Strength Lab',
-    hoursLabel: 'Operating Shift',
-    hours: '06:00 - 22:00',
-    hoursClass: 'text-on-surface',
-    tags: ['Turf Sprint Track', 'Olympic Bars', 'Steam Lab'],
-  },
-  {
-    name: 'Metro Core District',
-    address: '89 Velocity Ave, Commercial Ring',
-    src: branch3,
-    alt: 'High performance athletic training complex with rubber flooring, heavy red power racks, cable machines, dark architectural aesthetic and soft red rim backlighting.',
-    status: 'modified',
-    statusLabel: 'MODIFIED HOURS',
-    statusClass: 'text-amber-400',
-    dotClass: 'bg-amber-500',
-    tier: 'Express Hub',
-    hoursLabel: 'Holiday Override',
-    hours: '07:00 - 18:00',
-    hoursClass: 'text-amber-400 font-bold',
-    tags: ['Rapid Lockers', 'Recovery Booths', 'Heavy Dumbbells'],
-  },
-]
+// Live branches loaded from the NestJS + Prisma API (`/branches`)
+const branches = computed(() => {
+  const today = todayIso()
+  return branchStore.items.map((raw) => {
+    const card = toBranchCard(raw)
+    const todayHoliday = raw.holidaySchedule.find((h) => h.date === today)
+    return {
+      id: raw.id,
+      name: card.name,
+      address: card.address,
+      src: card.image,
+      imageClass: card.imageClass,
+      alt: `${card.name} — ${card.address}`,
+      isOpen: card.isOpen,
+      statusLabel: raw.is24Hours && card.isOpen ? 'OPEN 24/7' : card.statusLabel,
+      statusClass: card.isOpen ? 'text-emerald-400' : 'text-error',
+      dotClass: card.isOpen ? 'bg-emerald-500 animate-ping' : 'bg-red-500',
+      tier: card.badge,
+      hoursLabel: todayHoliday ? 'Holiday Schedule' : 'Operating Shift',
+      hours: card.todayHours,
+      hoursClass: !card.isOpen
+        ? 'text-error font-bold'
+        : raw.is24Hours
+          ? 'text-emerald-400 font-bold'
+          : 'text-on-surface',
+      tags: raw.amenities.map((a) => a.label),
+    }
+  })
+})
+
+const openBranchCount = computed(() => branches.value.filter((b) => b.isOpen).length)
 
 const visibleBranches = computed(() =>
-  filter.value === 'open' ? branches.filter((b) => b.status === 'open') : branches,
+  filter.value === 'open' ? branches.value.filter((b) => b.isOpen) : branches.value,
 )
 
 const benefits = [
@@ -347,7 +335,7 @@ const benefits = [
                   "
                   @click="filter = 'all'"
                 >
-                  All (5)
+                  All ({{ branches.length }})
                 </button>
                 <button
                   type="button"
@@ -359,21 +347,63 @@ const benefits = [
                   "
                   @click="filter = 'open'"
                 >
-                  Active Open (4)
+                  Active Open ({{ openBranchCount }})
                 </button>
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-space-lg">
+            <!-- Loading state -->
+            <div
+              v-if="branchStore.status === 'loading' || branchStore.status === 'idle'"
+              class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-space-lg"
+              aria-busy="true"
+            >
+              <div
+                v-for="n in 3"
+                :key="n"
+                class="h-96 rounded-xl bg-surface-container animate-pulse"
+              ></div>
+            </div>
+
+            <!-- Error state -->
+            <div
+              v-else-if="branchStore.status === 'error'"
+              class="p-space-lg rounded-xl bg-red-950/40 border border-red-900 text-center"
+              role="alert"
+            >
+              <p class="font-headline-sm text-headline-sm uppercase text-on-surface">
+                Could not load branches
+              </p>
+              <p class="text-secondary text-sm mt-1">{{ branchStore.error }}</p>
+              <button
+                type="button"
+                class="mt-4 px-space-md py-2 rounded bg-primary-container text-on-primary-container font-label-caps text-label-caps uppercase"
+                @click="branchStore.fetchAll()"
+              >
+                Retry
+              </button>
+            </div>
+
+            <!-- Empty state -->
+            <p
+              v-else-if="visibleBranches.length === 0"
+              class="text-center text-secondary py-space-xl"
+            >
+              {{ filter === 'open' ? 'No branches are currently open.' : 'No branches available.' }}
+            </p>
+
+            <!-- Success state -->
+            <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-space-lg">
               <article
                 v-for="b in visibleBranches"
-                :key="b.name"
+                :key="b.id"
                 class="bg-surface-container rounded-xl overflow-hidden shadow-xl flex flex-col group transition-all duration-300"
               >
                 <div class="relative h-56 w-full overflow-hidden bg-surface-container-high">
                   <img
                     v-if="b.src"
                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    :class="b.imageClass"
                     :data-alt="b.alt"
                     :src="b.src"
                     :alt="b.alt"
@@ -436,13 +466,13 @@ const benefits = [
                     </div>
                   </div>
                   <div class="pt-space-md bg-surface-container">
-                    <button
-                      type="button"
+                    <RouterLink
+                      :to="{ name: 'branch-detail', params: { id: b.id } }"
                       class="w-full py-space-sm px-space-md rounded-lg bg-surface-container-high hover:bg-primary-container text-on-surface hover:text-on-primary-container font-headline-sm text-headline-sm uppercase transition-colors flex items-center justify-center gap-space-xs shadow-md"
                     >
                       <span>View Branch Details</span>
                       <span class="material-symbols-outlined text-lg">chevron_right</span>
-                    </button>
+                    </RouterLink>
                   </div>
                 </div>
               </article>
@@ -455,8 +485,9 @@ const benefits = [
               <div class="flex items-center gap-space-sm">
                 <span class="material-symbols-outlined text-primary-container">sync_alt</span>
                 <span class="font-body-sm text-body-sm text-on-surface"
-                  >Universal Keycard Live: All active Earth-Titan credentials open turnstiles across
-                  all 5 facilities without reassignment.</span
+                  >Universal Membership Pass: Every active Earth-Titan membership grants unlimited
+                  entry across all {{ branches.length || 4 }} facilities—simply present your Gym ID to
+                  staff.</span
                 >
               </div>
               <RouterLink
@@ -464,7 +495,7 @@ const benefits = [
                 data-path="our-branches"
                 to="/branches"
               >
-                <span>Explore All 5 Branches &amp; Maps</span>
+                <span>Explore All {{ branches.length || 4 }} Branches &amp; Maps</span>
                 <span class="material-symbols-outlined text-sm">arrow_forward</span>
               </RouterLink>
             </div>
