@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import AppHeader from '@/components/AppHeader.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useBranchesStore } from '@/stores/branches'
 import { membershipsApi } from '@/api/memberships'
 import { errorMessage } from '@/api/http'
 import { daysBetween, displayStatus, formatDate, todayIso } from '@/utils/membership'
@@ -18,6 +19,7 @@ import type {
 
 // ---- Data for the logged-in customer (US-02), loaded from the API ----
 const auth = useAuthStore()
+const branchStore = useBranchesStore()
 const membership = ref<Membership | null>(null)
 const loadState = ref<'loading' | 'error' | 'empty' | 'success'>('loading')
 const loadError = ref<string | null>(null)
@@ -35,9 +37,20 @@ async function loadMembership() {
     loadState.value = 'error'
   }
 }
-onMounted(loadMembership)
+onMounted(() => {
+  loadMembership()
+  branchStore.fetchAll()
+})
 
 const memberStatus = computed(() => (membership.value ? displayStatus(membership.value.expirationDate) : 'expired'))
+
+const homeBranchName = computed(() => {
+  const userBranchId = auth.user?.branchId
+  const matched = userBranchId
+    ? branchStore.items.find((b) => b.id === userBranchId)
+    : branchStore.items[0]
+  return matched?.name ?? branchStore.items[0]?.name ?? 'Earth-Titan Network'
+})
 
 const memberProfile = computed<MemberProfile>(() => ({
   name: auth.user?.name ?? 'Member',
@@ -45,23 +58,29 @@ const memberProfile = computed<MemberProfile>(() => ({
   avatarUrl:
     'https://lh3.googleusercontent.com/aida-public/AB6AXuALId_VwxuSAiRS8McUZxZtfPtTqo4FaYOvEEBepSsyLDSxgVKztxCaKKeXNK3uCLnSj88Ej9CgosCkwHLJmQjNcUON7lRWDKpfmhRR6glOnhHTKl4KIp2hg_H2bKhHxB8-invOHOVPn-l3xCQFC0sclLhl-_dKZ1pfYU3mNnNDVOL4FwyZKPMFY7fpzSHrDm5SRIevIYdPC4xzEjXKSvocZGFvR8HYrvNTrmkI8_cNyAKybz9tsq6m',
   memberId: membership.value?.membershipCode ?? '—',
-  homeBranch: 'Downtown Titanium Flagship',
+  homeBranch: homeBranchName.value,
   memberSince: formatDate(membership.value?.registrationDate ?? ''),
   validUntil: formatDate(membership.value?.expirationDate ?? ''),
   status: memberStatus.value,
 }))
 
-const membershipCard = computed<MembershipCard>(() => ({
-  cardTitle: membership.value?.plan ?? 'Titan Black Card',
-  cardSubtitle: 'Universal All-Access Passport',
-  cardholderName: memberProfile.value.name,
-  titanId: memberProfile.value.memberId,
-  homeBranch: memberProfile.value.homeBranch,
-  memberSince: memberProfile.value.memberSince,
-  validUntil: memberProfile.value.validUntil,
-  branchPrivilege: memberStatus.value === 'expired' ? '0 / 5 Locked' : '5 / 5 Unlocked',
-  status: memberStatus.value,
-}))
+const membershipCard = computed<MembershipCard>(() => {
+  const totalBranches = branchStore.items.length
+  return {
+    cardTitle: membership.value?.plan ?? 'Titan Black Card',
+    cardSubtitle: 'Universal All-Access Passport',
+    cardholderName: memberProfile.value.name,
+    titanId: memberProfile.value.memberId,
+    homeBranch: memberProfile.value.homeBranch,
+    memberSince: memberProfile.value.memberSince,
+    validUntil: memberProfile.value.validUntil,
+    branchPrivilege:
+      memberStatus.value === 'expired'
+        ? `0 / ${totalBranches} Locked`
+        : `${totalBranches} / ${totalBranches} Unlocked`,
+    status: memberStatus.value,
+  }
+})
 
 const cycleChronometer = computed<CycleChronometer>(() => {
   const m = membership.value
@@ -77,50 +96,30 @@ const cycleChronometer = computed<CycleChronometer>(() => {
   }
 })
 
-const branches: BranchAccess[] = [
-  {
-    name: 'Downtown Titanium Flagship',
-    type: 'primary',
-    typeLabel: 'Primary Enrolled Facility',
-    address: '450 Titanium Way, Suite 100 • Olympic Rig & Cryo Lab',
-    isActive: true,
-  },
-  {
-    name: 'Northside Heavy Iron',
-    type: 'regional',
-    typeLabel: 'Regional Campus',
-    address: '882 Foundry Boulevard • Strongman Compound & Sled Runs',
-    isActive: true,
-  },
-  {
-    name: 'West End Conditioning Hub',
-    type: 'regional',
-    typeLabel: 'Regional Campus',
-    address: '104 Spartan Avenue • High-Velocity Turf & Sprint Track',
-    isActive: true,
-  },
-  {
-    name: 'Metro Core High-Performance',
-    type: 'regional',
-    typeLabel: 'Regional Campus',
-    address: '200 Central Plaza, B2 • Hyperbaric Recovery & Calisthenics',
-    isActive: true,
-  },
-  {
-    name: 'Southside Powerhouse Arena',
-    type: 'regional',
-    typeLabel: 'Regional Campus',
-    address: '1904 Industrial Road • Monolifts, Calibrated Plates & Outdoor Strongman Field',
-    isActive: true,
-  },
-]
+const branches = computed<BranchAccess[]>(() => {
+  const userBranchId = auth.user?.branchId
+  const activePass = memberStatus.value !== 'expired'
+  return branchStore.items.map((b, index) => {
+    const isPrimary = userBranchId ? b.id === userBranchId : index === 0
+    const amenitySummary = b.amenities
+      .slice(0, 2)
+      .map((a) => a.label)
+      .join(' & ')
+    return {
+      name: b.name,
+      type: isPrimary ? 'primary' : 'regional',
+      typeLabel: isPrimary ? 'Primary Enrolled Facility' : b.badge || 'Regional Campus',
+      address: amenitySummary ? `${b.address} • ${amenitySummary}` : b.address,
+      isActive: activePass,
+    }
+  })
+})
 
-const statusIndicators: StatusIndicator[] = [
+const statusIndicators = computed<StatusIndicator[]>(() => [
   {
     color: 'emerald',
     label: 'Active & Unexpired',
-    description:
-      'Full 24/7 access granted to all 5 regional facilities, recovery labs, and lockers.',
+    description: `Unlimited access granted to all ${branches.value.length} Earth-Titan facilities, recovery labs, and lockers.`,
     dotClass: 'bg-emerald-500',
     textClass: 'text-emerald-400',
   },
@@ -136,13 +135,13 @@ const statusIndicators: StatusIndicator[] = [
     color: 'red',
     label: 'Expired',
     description:
-      'Access temporarily suspended at all turnstiles until renewed online or at desk.',
+      'Access temporarily suspended across branches until renewed at the front desk.',
     dotClass: 'bg-primary-container',
     textClass: 'text-primary-container',
   },
-]
+])
 
-const activeBranchCount = computed(() => branches.filter((b) => b.isActive).length)
+const activeBranchCount = computed(() => branches.value.filter((b) => b.isActive).length)
 
 const showBarcodeModal = ref(false)
 
@@ -530,12 +529,20 @@ function copyId() {
               </div>
 
               <!-- Branch Matrix Checklist -->
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-space-xs">
+              <p
+                v-if="branchStore.status === 'loading' || branchStore.status === 'idle'"
+                class="text-secondary text-sm py-4"
+              >
+                Loading facilities…
+              </p>
+              <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-space-xs">
                 <div
                   v-for="(branch, index) in branches"
                   :key="branch.name"
                   class="bg-surface-container-low p-space-md rounded-lg flex items-start justify-between hover:bg-surface-container-high transition-colors"
-                  :class="{ 'md:col-span-2': index === branches.length - 1 }"
+                  :class="{
+                    'md:col-span-2': branches.length % 2 === 1 && index === branches.length - 1,
+                  }"
                 >
                   <div class="space-y-1">
                     <div class="flex items-center gap-2">

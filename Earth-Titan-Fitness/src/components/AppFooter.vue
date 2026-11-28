@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import logoUrl from '@/images/logo.png'
+import { useBranchesStore } from '@/stores/branches'
 
-const branchLogistics = [
-  'BKK1 Titanium Flagship',
-  'Toul Kork Heavy Athletics',
-  'Chroy Changvar Powerhouse',
-  'Koh Pich Metro Core',
-]
+const branchStore = useBranchesStore()
+onMounted(() => {
+  if (branchStore.status === 'idle') branchStore.fetchAll()
+})
+
+const branchLogistics = computed(() => branchStore.items)
 
 const complianceLinks = [
   { label: 'Safety Protocols', slug: 'safety-protocols' },
@@ -60,7 +62,13 @@ const complianceLinks = [
             Branch Logistics
           </h3>
           <ul class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant">
-            <li v-for="line in branchLogistics" :key="line">{{ line }}</li>
+            <li v-for="b in branchLogistics" :key="b.id">
+              <RouterLink
+                class="hover:text-on-surface transition-colors"
+                :to="{ name: 'branch-detail', params: { id: b.id } }"
+                >{{ b.name }}</RouterLink
+              >
+            </li>
           </ul>
         </div>
 

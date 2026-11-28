@@ -10,6 +10,7 @@ export interface User {
   /** Mock only — the real API (weeks 6–7) stores a password hash and never returns it. */
   password?: string
   role: UserRole
+  branchId?: number | null
 }
 
 export type MembershipDbStatus = 'active' | 'expired'

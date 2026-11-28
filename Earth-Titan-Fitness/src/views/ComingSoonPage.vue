@@ -169,7 +169,7 @@ const current = computed<SectionConfig>(() => {
       <section class="relative w-full py-16 lg:py-24 overflow-hidden">
         <!-- Subtle ambient glow -->
         <div
-          class="absolute top-1/4 left-1/2 -translate-x-1/2 w-[560px] h-[280px] bg-primary-container/10 blur-[120px] rounded-full pointer-events-none"
+          class="absolute top-1/4 left-1/2 -translate-x-1/2 w-140 h-70 bg-primary-container/10 blur-[120px] rounded-full pointer-events-none"
         ></div>
 
         <div class="relative z-10 max-w-5xl mx-auto px-margin-mobile lg:px-margin">
