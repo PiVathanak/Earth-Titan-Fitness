@@ -61,7 +61,7 @@ npm run start:dev
 ```
 
 > **Alternative — Run Everything via Docker Compose:**
-> From the project root, `docker compose up --build` starts PostgreSQL (`db`), runs `npx prisma migrate deploy` + NestJS (`backend` on `:3000`), and serves the Vue app (`frontend` on `:5173`). To seed inside Docker once running: `docker compose exec backend npx prisma db seed`.
+> From the project root, `docker compose up --build -V` starts PostgreSQL (`db`), renews `node_modules` volumes, runs `npx prisma migrate deploy` + NestJS (`backend` on `:3000`), and serves the Vue app (`frontend` on `:5173`). To seed inside Docker once running: `docker compose exec backend npx prisma db seed`.
 
 ---
 
