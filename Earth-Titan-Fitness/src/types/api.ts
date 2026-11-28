@@ -60,3 +60,14 @@ export interface GymBranch {
   holidaySchedule: HolidayEntry[]
 }
 
+export interface Employee {
+  id: number
+  name: string
+  role: string // "staff"
+  branchId: number
+  branch?: {
+    id: number
+    name: string
+  }
+}
+

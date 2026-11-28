@@ -42,10 +42,21 @@ model GymBranch {
   weekendClosingTime String            @map("weekend_closing_time") @db.VarChar(5)
   is24Hours          Boolean           @default(false) @map("is_24_hours")
   users              User[]
+  employees          Employee[]
   holidaySchedules   HolidaySchedule[]
   branchAmenities    BranchAmenity[]
 
   @@map("gym_branches")
+}
+
+model Employee {
+  id       Int       @id @default(autoincrement())
+  name     String    @db.VarChar(60)
+  role     String    @default("staff") @db.VarChar(30)
+  branchId Int       @map("branch_id")
+  branch   GymBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@map("employees")
 }
 
 model User {

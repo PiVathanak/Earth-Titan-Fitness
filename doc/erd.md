@@ -9,6 +9,7 @@ This ERD defines the PostgreSQL relational schema for **Earth-Titan Fitness** (M
 ```mermaid
 erDiagram
     GYM_BRANCH ||--o{ USER : "1:N home / assigned station"
+    GYM_BRANCH ||--o{ EMPLOYEE : "1:N staffs"
     USER ||--o| MEMBERSHIP : "1:0..1 holds"
     GYM_BRANCH ||--o{ HOLIDAY_SCHEDULE : "1:N schedules"
     GYM_BRANCH ||--o{ BRANCH_AMENITY : "1:N includes"
@@ -65,6 +66,13 @@ erDiagram
     BRANCH_AMENITY {
         int branch_id PK,FK
         int amenity_id PK,FK
+    }
+
+    EMPLOYEE {
+        int id PK
+        string name
+        string role "default: staff"
+        int branch_id FK
     }
 ```
 

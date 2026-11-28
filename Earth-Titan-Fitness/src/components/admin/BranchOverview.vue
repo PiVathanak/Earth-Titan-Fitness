@@ -4,6 +4,7 @@ import MetricCard from './MetricCard.vue'
 import AddBranchModal from './AddBranchModal.vue'
 import ToastStack from './ToastStack.vue'
 import { useBranchesStore } from '@/stores/branches'
+import { useEmployeesStore } from '@/stores/employees'
 import { useMembersStore } from '@/stores/members'
 import { errorMessage } from '@/api/http'
 import type { NewBranch } from '@/api/branches'
@@ -13,10 +14,12 @@ import { toBranchCard } from '@/utils/branchView'
 import { todayIso } from '@/utils/membership'
 
 const store = useBranchesStore()
+const employeesStore = useEmployeesStore()
 const membersStore = useMembersStore()
 
 onMounted(() => {
   store.fetchAll()
+  if (employeesStore.status === 'idle') employeesStore.fetchAll()
   if (membersStore.status === 'idle') membersStore.fetchAll()
 })
 
@@ -117,7 +120,13 @@ async function toggleBranchTodayStatus(branch: GymBranch, currentlyOpen: boolean
         icon="!"
         :progress="100 - activeRatio"
       />
-      <MetricCard label="Employees" value="48" detail="Staff on roster" icon="▣" :progress="65" />
+      <MetricCard
+        label="Employees"
+        :value="employeesStore.items.length.toString()"
+        detail="Staff on roster"
+        icon="▣"
+        :progress="100"
+      />
       <MetricCard
         label="Total Members"
         :value="(membersStore.members.length || 6).toString()"

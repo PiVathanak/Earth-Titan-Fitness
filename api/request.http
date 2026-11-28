@@ -271,3 +271,31 @@ DELETE {{baseUrl}}/memberships/7
 
 ### 33. Delete User #9 — Transaction Deletes Any Linked Membership + User (204 No Content)
 DELETE {{baseUrl}}/users/9
+
+###############################################################################
+# EMPLOYEES MODULE (/employees)
+###############################################################################
+
+### 34. List All Employees with Assigned Branch (200 OK)
+GET {{baseUrl}}/employees
+
+### 35. Create Employee — Role Auto-Set to "staff" (201 Created)
+POST {{baseUrl}}/employees
+Content-Type: application/json
+
+{
+  "name": "Makara Tep",
+  "branchId": 1
+}
+
+### 36. Update Employee Name or Branch (200 OK)
+PATCH {{baseUrl}}/employees/5
+Content-Type: application/json
+
+{
+  "name": "Makara S. Tep",
+  "branchId": 2
+}
+
+### 37. Delete Employee (204 No Content)
+DELETE {{baseUrl}}/employees/5

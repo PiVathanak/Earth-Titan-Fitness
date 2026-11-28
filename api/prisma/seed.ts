@@ -217,6 +217,13 @@ const USER_SEED = [
   },
 ];
 
+const EMPLOYEE_SEED = [
+  { id: 1, name: 'Rithy Sok', role: 'staff', branchId: 1 },
+  { id: 2, name: 'Channary Kim', role: 'staff', branchId: 2 },
+  { id: 3, name: 'Vannak Pich', role: 'staff', branchId: 3 },
+  { id: 4, name: 'Nita Chhim', role: 'staff', branchId: 4 },
+];
+
 const MEMBERSHIP_SEED = [
   {
     id: 1,
@@ -282,6 +289,7 @@ async function main() {
   await prisma.$transaction(async (tx) => {
     // Clear dependent tables first so re-seeding is completely idempotent
     await tx.membership.deleteMany();
+    await tx.employee.deleteMany();
     await tx.user.deleteMany();
     await tx.branchAmenity.deleteMany();
     await tx.holidaySchedule.deleteMany();
@@ -324,7 +332,12 @@ async function main() {
       await tx.user.create({ data: user });
     }
 
-    // 4. Seed Memberships (linked 1:0..1 to User)
+    // 4. Seed Employees (linked 1:N to assigned GymBranch, role = "staff")
+    for (const employee of EMPLOYEE_SEED) {
+      await tx.employee.create({ data: employee });
+    }
+
+    // 5. Seed Memberships (linked 1:0..1 to User)
     for (const membership of MEMBERSHIP_SEED) {
       await tx.membership.create({
         data: {
@@ -351,10 +364,13 @@ async function main() {
     await tx.$executeRawUnsafe(
       `SELECT setval(pg_get_serial_sequence('amenities', 'id'), COALESCE((SELECT MAX(id) FROM amenities), 1));`,
     );
+    await tx.$executeRawUnsafe(
+      `SELECT setval(pg_get_serial_sequence('employees', 'id'), COALESCE((SELECT MAX(id) FROM employees), 1));`,
+    );
   });
 
   console.log(
-    'Seeded 13 amenities, 4 gym branches, 8 users, and 6 memberships into PostgreSQL.',
+    'Seeded 13 amenities, 4 gym branches, 4 employees, 8 users, and 6 memberships into PostgreSQL.',
   );
 }
 
