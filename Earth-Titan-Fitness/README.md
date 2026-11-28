@@ -11,15 +11,22 @@ cd Earth-Titan-Fitness
 npm install
 ```
 
-### 2. Start the mock API (`json-server`)
+### 2. Start PostgreSQL & the NestJS API (`api/`)
 
-Open a terminal and run:
+Make sure **Docker Desktop** is running, then from the repository root start PostgreSQL, apply Prisma migrations, seed the database, and start NestJS:
 
 ```sh
-npm run api
+docker compose up -d db
+cd api
+npm install
+npx prisma migrate dev
+npx prisma db seed
+npm run start:dev
 ```
 
-This watches `db.json` and serves the REST API at `http://localhost:3000` (`/users`, `/memberships`, `/branches`). Keep this terminal open.
+This serves the real PostgreSQL-backed REST API at `http://localhost:3000` (`/users`, `/memberships`, `/branches`). Keep this terminal open.
+
+> Legacy M1 mock server: `npm run api` inside `Earth-Titan-Fitness/` still runs `json-server` against `db.json` if needed.
 
 ### 3. Start the Vite dev server
 

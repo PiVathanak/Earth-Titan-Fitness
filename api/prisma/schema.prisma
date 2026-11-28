@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  customer
+  employee
+  admin
+}
+
+enum MembershipPlan {
+  TITAN_MONTH_TO_MONTH @map("Titan Month-to-Month")
+  TITAN_STANDARD_IRON  @map("Titan Standard Iron")
+  TITAN_PRO_BLACK      @map("Titan Pro Black")
+}
+
+enum MembershipStatus {
+  active
+  expired
+}
+
+enum HolidayType {
+  regular
+  adjusted
+  closed
+}
+
+model GymBranch {
+  id                 Int               @id @default(autoincrement())
+  name               String            @unique @db.VarChar(80)
+  address            String            @db.VarChar(160)
+  image              String            @default("branch1-1.png") @db.VarChar(255)
+  badge              String            @default("Branch") @db.VarChar(30)
+  openingTime        String            @map("opening_time") @db.VarChar(5)
+  closingTime        String            @map("closing_time") @db.VarChar(5)
+  weekendOpeningTime String            @map("weekend_opening_time") @db.VarChar(5)
+  weekendClosingTime String            @map("weekend_closing_time") @db.VarChar(5)
+  is24Hours          Boolean           @default(false) @map("is_24_hours")
+  users              User[]
+  holidaySchedules   HolidaySchedule[]
+  branchAmenities    BranchAmenity[]
+
+  @@map("gym_branches")
+}
+
+model User {
+  id           Int         @id @default(autoincrement())
+  name         String      @db.VarChar(60)
+  email        String      @unique @db.VarChar(120)
+  passwordHash String      @map("password_hash") @db.VarChar(255)
+  role         UserRole
+  branchId     Int?        @map("branch_id")
+  branch       GymBranch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  membership   Membership?
+
+  @@map("users")
+}
+
+model Membership {
+  id               Int              @id @default(autoincrement())
+  userId           Int              @unique @map("user_id")
+  membershipCode   String           @unique @map("membership_code") @db.VarChar(9)
+  plan             MembershipPlan
+  registrationDate DateTime         @map("registration_date") @db.Date
+  expirationDate   DateTime         @map("expiration_date") @db.Date
+  status           MembershipStatus
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("memberships")
+}
+
+model HolidaySchedule {
+  id          Int         @id @default(autoincrement())
+  branchId    Int         @map("branch_id")
+  date        DateTime    @db.Date
+  name        String      @db.VarChar(60)
+  type        HolidayType
+  openingTime String?     @map("opening_time") @db.VarChar(5)
+  closingTime String?     @map("closing_time") @db.VarChar(5)
+  branch      GymBranch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@map("holiday_schedules")
+}
+
+model Amenity {
+  id              Int             @id @default(autoincrement())
+  icon            String          @db.VarChar(40)
+  label           String          @unique @db.VarChar(50)
+  branchAmenities BranchAmenity[]
+
+  @@map("amenities")
+}
+
+model BranchAmenity {
+  branchId  Int       @map("branch_id")
+  amenityId Int       @map("amenity_id")
+  branch    GymBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  amenity   Amenity   @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([branchId, amenityId])
+  @@map("branch_amenities")
+}

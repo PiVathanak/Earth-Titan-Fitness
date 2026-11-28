@@ -55,25 +55,21 @@ export const useMembersStore = defineStore('members', () => {
     return members.value.some((m) => m.memberId === value && m.id !== exceptId)
   }
 
-  /** Creates the user first, then the membership that points to it (userId). */
+  /** Atomically creates the customer User + Membership in one backend transaction. */
   async function create(form: NewMember) {
     saving.value = true
     try {
-      const user = await usersApi.create({
+      const created = await membershipsApi.register({
         name: form.name,
         email: form.email.toLowerCase(),
-        password: form.memberId, // temporary password = membership code (mock only)
-        role: 'customer',
-      })
-      const membership = await membershipsApi.create({
-        userId: user.id,
+        password: form.memberId.toUpperCase(),
         membershipCode: form.memberId.toUpperCase(),
         plan: form.plan,
         registrationDate: form.registerDate,
         expirationDate: form.expireDate,
         status: dbStatus(form.expireDate),
       })
-      members.value.unshift(toRow({ ...membership, user }))
+      members.value.unshift(toRow(created))
     } finally {
       saving.value = false
     }
@@ -98,7 +94,7 @@ export const useMembersStore = defineStore('members', () => {
   }
 
   async function remove(row: AdminMember) {
-    await membershipsApi.remove(row.id)
+    // Backend DELETE /users/:id deletes the linked membership + user in a single transaction
     await usersApi.remove(row.userId)
     members.value = members.value.filter((m) => m.id !== row.id)
   }

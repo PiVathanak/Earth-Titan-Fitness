@@ -4,247 +4,283 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { isPrismaError } from '../prisma/prisma-errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateBranchDto } from './dto/create-branch.dto.js';
 import { UpdateBranchDto } from './dto/update-branch.dto.js';
-import type { GymBranch, HolidayEntry } from './entities/branch.entity.js';
+import type {
+  Amenity,
+  GymBranch,
+  HolidayEntry,
+} from './entities/branch.entity.js';
 
-const INITIAL_BRANCHES: GymBranch[] = [
-  {
-    id: 1,
-    name: 'Downtown Titanium Flagship',
-    address: '108 Ironworks Blvd, Central Metro, NY 10001',
-    image: 'branch1-1.png',
-    badge: 'HQ Node 01',
-    openingTime: '05:00',
-    closingTime: '23:00',
-    weekendOpeningTime: '06:00',
-    weekendClosingTime: '21:00',
-    is24Hours: false,
-    amenities: [
-      { icon: 'fitness_center', label: 'Powerlifting Pods' },
-      { icon: 'sports_gymnastics', label: 'Olympic Platforms' },
-      { icon: 'ac_unit', label: 'Cold Plunge & Sauna' },
-      { icon: 'sprint', label: 'Turf Sprint Track' },
-    ],
-    holidaySchedule: [
-      {
-        date: '2026-11-26',
-        name: 'Thanksgiving Day',
-        type: 'adjusted',
-        openingTime: '08:00',
-        closingTime: '16:00',
-      },
-      { date: '2026-12-25', name: 'Christmas Day', type: 'closed' },
-    ],
+const BRANCH_INCLUDE = {
+  branchAmenities: {
+    include: { amenity: true },
+    orderBy: { amenityId: 'asc' },
   },
-  {
-    id: 2,
-    name: 'Northside Heavy Athletics',
-    address: '454 Olympic Way, North District, NY 10024',
-    image: 'branch1-2.png',
-    badge: 'Branch 02',
-    openingTime: '06:00',
-    closingTime: '22:00',
-    weekendOpeningTime: '06:00',
-    weekendClosingTime: '22:00',
-    is24Hours: false,
-    amenities: [
-      { icon: 'weight', label: 'Free Weights up to 150lbs' },
-      { icon: 'precision_manufacturing', label: 'Hammer Strength Circuit' },
-      { icon: 'chair', label: 'Recovery Lounge' },
-    ],
-    holidaySchedule: [
-      {
-        date: '2026-11-26',
-        name: 'Thanksgiving Day',
-        type: 'adjusted',
-        openingTime: '08:00',
-        closingTime: '18:00',
-      },
-      {
-        date: '2026-12-25',
-        name: 'Christmas Day',
-        type: 'adjusted',
-        openingTime: '10:00',
-        closingTime: '16:00',
-      },
-    ],
+  holidaySchedules: {
+    orderBy: { date: 'asc' },
   },
-  {
-    id: 3,
-    name: 'West End Powerhouse',
-    address: '780 Industrial Parkway, Westside, NY 10036',
-    image: 'branch1-3.png',
-    badge: 'Branch 03',
-    openingTime: '05:00',
-    closingTime: '23:00',
-    weekendOpeningTime: '07:00',
-    weekendClosingTime: '20:00',
-    is24Hours: false,
-    amenities: [
-      { icon: 'sports_mma', label: 'Combat Sparring Ring' },
-      { icon: 'hardware', label: 'Strongman Log & Stones' },
-      { icon: 'shower', label: 'Hydrotherapy Suite' },
-    ],
-    holidaySchedule: [
-      {
-        date: '2026-11-11',
-        name: 'Veterans Day Maintenance',
-        type: 'closed',
-      },
-      { date: '2026-11-26', name: 'Thanksgiving Day', type: 'closed' },
-      { date: '2026-12-25', name: 'Christmas Day', type: 'closed' },
-    ],
-  },
-  {
-    id: 4,
-    name: 'Metro Core District',
-    address: '89 Velocity Ave, Financial Quarter, NY 10005',
-    image: 'branch1-4.png',
-    badge: 'Autonomous 04',
-    openingTime: '00:00',
-    closingTime: '23:59',
-    weekendOpeningTime: '00:00',
-    weekendClosingTime: '23:59',
-    is24Hours: true,
-    amenities: [
-      { icon: 'qr_code_scanner', label: 'Keyless Access' },
-      { icon: 'security', label: '24/7 CCTV & Guard' },
-      { icon: 'bolt', label: 'Hi-Velocity Functional Rig' },
-    ],
-    holidaySchedule: [
-      { date: '2026-12-25', name: 'Christmas Day', type: 'regular' },
-    ],
-  },
-];
+} satisfies Prisma.GymBranchInclude;
+
+type BranchWithRelations = Prisma.GymBranchGetPayload<{
+  include: typeof BRANCH_INCLUDE;
+}>;
+
+function toUtcDate(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
+
+function toIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function toBranchOutput(row: BranchWithRelations): GymBranch {
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    image: row.image,
+    badge: row.badge,
+    openingTime: row.openingTime,
+    closingTime: row.closingTime,
+    weekendOpeningTime: row.weekendOpeningTime,
+    weekendClosingTime: row.weekendClosingTime,
+    is24Hours: row.is24Hours,
+    amenities: row.branchAmenities.map((item) => ({
+      icon: item.amenity.icon,
+      label: item.amenity.label,
+    })),
+    holidaySchedule: row.holidaySchedules.map((h) => ({
+      date: toIsoDate(h.date),
+      name: h.name,
+      type: h.type,
+      ...(h.openingTime ? { openingTime: h.openingTime } : {}),
+      ...(h.closingTime ? { closingTime: h.closingTime } : {}),
+    })),
+  };
+}
 
 @Injectable()
 export class BranchesService {
-  private branches: GymBranch[] = structuredClone(INITIAL_BRANCHES);
-  private nextId = INITIAL_BRANCHES.length + 1;
+  constructor(private readonly prisma: PrismaService) {}
 
-  findAll(query?: string): GymBranch[] {
-    const q = query?.trim().toLowerCase();
-    if (!q) {
-      return structuredClone(this.branches);
-    }
-    return structuredClone(
-      this.branches.filter(
-        (branch) =>
-          branch.name.toLowerCase().includes(q) ||
-          branch.address.toLowerCase().includes(q),
-      ),
-    );
+  async findAll(query?: string): Promise<GymBranch[]> {
+    const q = query?.trim();
+    const rows = await this.prisma.gymBranch.findMany({
+      where: q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { address: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : undefined,
+      include: BRANCH_INCLUDE,
+      orderBy: { id: 'asc' },
+    });
+
+    return rows.map(toBranchOutput);
   }
 
-  findOne(id: number): GymBranch {
-    const branch = this.branches.find((item) => item.id === id);
-    if (!branch) {
+  async findOne(id: number): Promise<GymBranch> {
+    const row = await this.prisma.gymBranch.findUnique({
+      where: { id },
+      include: BRANCH_INCLUDE,
+    });
+    if (!row) {
       throw new NotFoundException(`Branch #${id} was not found.`);
     }
-    return structuredClone(branch);
+    return toBranchOutput(row);
   }
 
-  create(dto: CreateBranchDto): GymBranch {
+  async create(dto: CreateBranchDto): Promise<GymBranch> {
     const name = dto.name.trim();
-    this.ensureUniqueName(name);
+    const holidays = dto.holidaySchedule ?? [];
+    const amenities = this.dedupeAmenities(dto.amenities ?? []);
+
     this.validateOperatingHours(
       dto.is24Hours,
       dto.openingTime,
       dto.closingTime,
       dto.weekendOpeningTime,
       dto.weekendClosingTime,
-      dto.holidaySchedule ?? [],
+      holidays,
     );
 
-    const created: GymBranch = {
-      id: this.nextId++,
-      name,
-      address: dto.address.trim(),
-      image: dto.image?.trim() || 'branch1-1.png',
-      badge:
-        dto.badge?.trim() ||
-        `Branch ${String(this.nextId - 1).padStart(2, '0')}`,
-      openingTime: dto.openingTime,
-      closingTime: dto.closingTime,
-      weekendOpeningTime: dto.weekendOpeningTime,
-      weekendClosingTime: dto.weekendClosingTime,
-      is24Hours: dto.is24Hours,
-      amenities: structuredClone(dto.amenities ?? []),
-      holidaySchedule: structuredClone(dto.holidaySchedule ?? []),
-    };
+    try {
+      // Transaction: upserting amenities + creating the branch, holiday rows, and join rows together
+      const created = await this.prisma.$transaction(async (tx) => {
+        const amenityIds = await this.upsertAmenityIds(tx, amenities);
 
-    this.branches.push(created);
-    return structuredClone(created);
+        return tx.gymBranch.create({
+          data: {
+            name,
+            address: dto.address.trim(),
+            image: dto.image?.trim() || 'branch1-1.png',
+            badge: dto.badge?.trim() || 'Branch',
+            openingTime: dto.openingTime,
+            closingTime: dto.closingTime,
+            weekendOpeningTime: dto.weekendOpeningTime,
+            weekendClosingTime: dto.weekendClosingTime,
+            is24Hours: dto.is24Hours,
+            holidaySchedules: {
+              create: holidays.map((h) => ({
+                date: toUtcDate(h.date),
+                name: h.name.trim(),
+                type: h.type,
+                openingTime:
+                  h.type === 'adjusted' ? (h.openingTime ?? null) : null,
+                closingTime:
+                  h.type === 'adjusted' ? (h.closingTime ?? null) : null,
+              })),
+            },
+            branchAmenities: {
+              create: amenityIds.map((amenityId) => ({ amenityId })),
+            },
+          },
+          include: BRANCH_INCLUDE,
+        });
+      });
+
+      return toBranchOutput(created);
+    } catch (error) {
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(`A branch named "${name}" already exists.`);
+      }
+      throw error;
+    }
   }
 
-  update(id: number, dto: UpdateBranchDto): GymBranch {
-    const index = this.branches.findIndex((item) => item.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`Branch #${id} was not found.`);
+  async update(id: number, dto: UpdateBranchDto): Promise<GymBranch> {
+    try {
+      // Transaction: updating branch fields + replacing N:N amenities and 1:N holiday schedules atomically
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const existingRow = await tx.gymBranch.findUnique({
+          where: { id },
+          include: BRANCH_INCLUDE,
+        });
+        if (!existingRow) {
+          throw new NotFoundException(`Branch #${id} was not found.`);
+        }
+
+        const existing = toBranchOutput(existingRow);
+        const mergedIs24Hours = dto.is24Hours ?? existing.is24Hours;
+        const mergedOpening = dto.openingTime ?? existing.openingTime;
+        const mergedClosing = dto.closingTime ?? existing.closingTime;
+        const mergedWeekendOpen =
+          dto.weekendOpeningTime ?? existing.weekendOpeningTime;
+        const mergedWeekendClose =
+          dto.weekendClosingTime ?? existing.weekendClosingTime;
+        const mergedHolidays = dto.holidaySchedule ?? existing.holidaySchedule;
+
+        this.validateOperatingHours(
+          mergedIs24Hours,
+          mergedOpening,
+          mergedClosing,
+          mergedWeekendOpen,
+          mergedWeekendClose,
+          mergedHolidays,
+        );
+
+        if (dto.amenities !== undefined) {
+          const deduped = this.dedupeAmenities(dto.amenities);
+          const amenityIds = await this.upsertAmenityIds(tx, deduped);
+          await tx.branchAmenity.deleteMany({ where: { branchId: id } });
+          if (amenityIds.length > 0) {
+            await tx.branchAmenity.createMany({
+              data: amenityIds.map((amenityId) => ({
+                branchId: id,
+                amenityId,
+              })),
+            });
+          }
+        }
+
+        if (dto.holidaySchedule !== undefined) {
+          await tx.holidaySchedule.deleteMany({ where: { branchId: id } });
+          if (dto.holidaySchedule.length > 0) {
+            await tx.holidaySchedule.createMany({
+              data: dto.holidaySchedule.map((h) => ({
+                branchId: id,
+                date: toUtcDate(h.date),
+                name: h.name.trim(),
+                type: h.type,
+                openingTime:
+                  h.type === 'adjusted' ? (h.openingTime ?? null) : null,
+                closingTime:
+                  h.type === 'adjusted' ? (h.closingTime ?? null) : null,
+              })),
+            });
+          }
+        }
+
+        return tx.gymBranch.update({
+          where: { id },
+          data: {
+            ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+            ...(dto.address !== undefined
+              ? { address: dto.address.trim() }
+              : {}),
+            ...(dto.image !== undefined ? { image: dto.image.trim() } : {}),
+            ...(dto.badge !== undefined ? { badge: dto.badge.trim() } : {}),
+            openingTime: mergedOpening,
+            closingTime: mergedClosing,
+            weekendOpeningTime: mergedWeekendOpen,
+            weekendClosingTime: mergedWeekendClose,
+            is24Hours: mergedIs24Hours,
+          },
+          include: BRANCH_INCLUDE,
+        });
+      });
+
+      return toBranchOutput(updated);
+    } catch (error) {
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(
+          `A branch named "${dto.name?.trim()}" already exists.`,
+        );
+      }
+      throw error;
     }
-
-    const existing = this.branches[index];
-    const nextName = dto.name !== undefined ? dto.name.trim() : existing.name;
-    this.ensureUniqueName(nextName, id);
-
-    const merged: GymBranch = {
-      ...existing,
-      ...(dto.name !== undefined ? { name: nextName } : {}),
-      ...(dto.address !== undefined ? { address: dto.address.trim() } : {}),
-      ...(dto.image !== undefined ? { image: dto.image.trim() } : {}),
-      ...(dto.badge !== undefined ? { badge: dto.badge.trim() } : {}),
-      ...(dto.openingTime !== undefined
-        ? { openingTime: dto.openingTime }
-        : {}),
-      ...(dto.closingTime !== undefined
-        ? { closingTime: dto.closingTime }
-        : {}),
-      ...(dto.weekendOpeningTime !== undefined
-        ? { weekendOpeningTime: dto.weekendOpeningTime }
-        : {}),
-      ...(dto.weekendClosingTime !== undefined
-        ? { weekendClosingTime: dto.weekendClosingTime }
-        : {}),
-      ...(dto.is24Hours !== undefined ? { is24Hours: dto.is24Hours } : {}),
-      ...(dto.amenities !== undefined
-        ? { amenities: structuredClone(dto.amenities) }
-        : {}),
-      ...(dto.holidaySchedule !== undefined
-        ? { holidaySchedule: structuredClone(dto.holidaySchedule) }
-        : {}),
-    };
-
-    this.validateOperatingHours(
-      merged.is24Hours,
-      merged.openingTime,
-      merged.closingTime,
-      merged.weekendOpeningTime,
-      merged.weekendClosingTime,
-      merged.holidaySchedule,
-    );
-
-    this.branches[index] = merged;
-    return structuredClone(merged);
   }
 
-  remove(id: number): void {
-    const index = this.branches.findIndex((item) => item.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`Branch #${id} was not found.`);
+  async remove(id: number): Promise<void> {
+    try {
+      await this.prisma.gymBranch.delete({ where: { id } });
+    } catch (error) {
+      if (isPrismaError(error, 'P2025')) {
+        throw new NotFoundException(`Branch #${id} was not found.`);
+      }
+      throw error;
     }
-    this.branches.splice(index, 1);
   }
 
-  private ensureUniqueName(name: string, ignoreId?: number): void {
-    const normalized = name.toLowerCase();
-    const duplicate = this.branches.some(
-      (branch) =>
-        branch.id !== ignoreId && branch.name.toLowerCase() === normalized,
-    );
-    if (duplicate) {
-      throw new ConflictException(`A branch named "${name}" already exists.`);
+  private dedupeAmenities(items: Amenity[]): Amenity[] {
+    const map = new Map<string, Amenity>();
+    for (const item of items) {
+      const label = item.label.trim();
+      map.set(label.toLowerCase(), { icon: item.icon.trim(), label });
     }
+    return Array.from(map.values());
+  }
+
+  private async upsertAmenityIds(
+    tx: Prisma.TransactionClient,
+    amenities: Amenity[],
+  ): Promise<number[]> {
+    const ids: number[] = [];
+    for (const amenity of amenities) {
+      const saved = await tx.amenity.upsert({
+        where: { label: amenity.label },
+        update: { icon: amenity.icon },
+        create: { icon: amenity.icon, label: amenity.label },
+      });
+      ids.push(saved.id);
+    }
+    return ids;
   }
 
   private validateOperatingHours(

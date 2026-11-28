@@ -21,17 +21,17 @@ export class BranchesController {
   constructor(private readonly branchesService: BranchesService) {}
 
   @Get()
-  findAll(@Query('q') query?: string): GymBranch[] {
+  findAll(@Query('q') query?: string): Promise<GymBranch[]> {
     return this.branchesService.findAll(query);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number): GymBranch {
+  findOne(@Param('id', ParseIntPipe) id: number): Promise<GymBranch> {
     return this.branchesService.findOne(id);
   }
 
   @Post()
-  create(@Body() createBranchDto: CreateBranchDto): GymBranch {
+  create(@Body() createBranchDto: CreateBranchDto): Promise<GymBranch> {
     return this.branchesService.create(createBranchDto);
   }
 
@@ -39,13 +39,13 @@ export class BranchesController {
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateBranchDto: UpdateBranchDto,
-  ): GymBranch {
+  ): Promise<GymBranch> {
     return this.branchesService.update(id, updateBranchDto);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', ParseIntPipe) id: number): void {
-    this.branchesService.remove(id);
+  remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    return this.branchesService.remove(id);
   }
 }

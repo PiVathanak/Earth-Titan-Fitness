@@ -3,10 +3,11 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { BranchesModule } from './branches/branches.module.js';
 import { MembershipsModule } from './memberships/memberships.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [BranchesModule, UsersModule, MembershipsModule],
+  imports: [PrismaModule, BranchesModule, UsersModule, MembershipsModule],
   controllers: [AppController],
   providers: [AppService],
 })

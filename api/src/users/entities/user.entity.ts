@@ -7,6 +7,7 @@ export interface User {
   email: string;
   password: string;
   role: UserRole;
+  branchId?: number | null;
 }
 
 export type PublicUser = Omit<User, 'password'>;

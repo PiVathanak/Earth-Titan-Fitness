@@ -3,8 +3,10 @@ FROM node:22-alpine
 WORKDIR /app
 
 COPY package*.json ./
+COPY prisma ./prisma/
 
 RUN npm install
+RUN npx prisma generate
 
 COPY . .
 
@@ -12,4 +14,4 @@ ENV PORT=3000
 
 EXPOSE 3000
 
-CMD ["npm", "run", "start:dev"]
+CMD ["sh", "-c", "npx prisma migrate deploy && npm run start:dev"]

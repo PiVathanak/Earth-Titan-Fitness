@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { CreateMembershipDto } from './dto/create-membership.dto.js';
+import { RegisterMemberDto } from './dto/register-member.dto.js';
 import { UpdateMembershipDto } from './dto/update-membership.dto.js';
 import type {
   Membership,
@@ -32,7 +33,7 @@ export class MembershipsController {
     @Query('status') status?: MembershipStatus,
     @Query('_page') page?: string,
     @Query('_limit') limit?: string,
-  ): MembershipWithUser[] {
+  ): Promise<MembershipWithUser[]> {
     return this.membershipsService.findAll({
       expand,
       userId,
@@ -47,26 +48,37 @@ export class MembershipsController {
   findOne(
     @Param('id', ParseIntPipe) id: number,
     @Query('_expand') expand?: string,
-  ): MembershipWithUser {
+  ): Promise<MembershipWithUser> {
     return this.membershipsService.findOne(id, expand);
   }
 
   @Post()
-  create(@Body() createMembershipDto: CreateMembershipDto): Membership {
+  create(
+    @Body() createMembershipDto: CreateMembershipDto,
+  ): Promise<Membership> {
     return this.membershipsService.create(createMembershipDto);
+  }
+
+  @Post('register')
+  register(
+    @Body() registerMemberDto: RegisterMemberDto,
+  ): Promise<MembershipWithUser> {
+    return this.membershipsService.registerCustomerWithMembership(
+      registerMemberDto,
+    );
   }
 
   @Patch(':id')
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateMembershipDto: UpdateMembershipDto,
-  ): Membership {
+  ): Promise<Membership> {
     return this.membershipsService.update(id, updateMembershipDto);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', ParseIntPipe) id: number): void {
-    this.membershipsService.remove(id);
+  remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    return this.membershipsService.remove(id);
   }
 }

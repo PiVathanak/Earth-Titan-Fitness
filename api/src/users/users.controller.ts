@@ -24,17 +24,17 @@ export class UsersController {
   findAll(
     @Query('role') role?: UserRole,
     @Query('email') email?: string,
-  ): Array<PublicUser | User> {
+  ): Promise<Array<PublicUser | User>> {
     return this.usersService.findAll({ role, email });
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number): PublicUser {
+  findOne(@Param('id', ParseIntPipe) id: number): Promise<PublicUser> {
     return this.usersService.findOne(id);
   }
 
   @Post()
-  create(@Body() createUserDto: CreateUserDto): PublicUser {
+  create(@Body() createUserDto: CreateUserDto): Promise<PublicUser> {
     return this.usersService.create(createUserDto);
   }
 
@@ -42,13 +42,13 @@ export class UsersController {
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateUserDto: UpdateUserDto,
-  ): PublicUser {
+  ): Promise<PublicUser> {
     return this.usersService.update(id, updateUserDto);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', ParseIntPipe) id: number): void {
-    this.usersService.remove(id);
+  remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    return this.usersService.remove(id);
   }
 }

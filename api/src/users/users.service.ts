@@ -3,170 +3,139 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { User as PrismaUser } from '@prisma/client';
+import { isPrismaError } from '../prisma/prisma-errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import type { PublicUser, User, UserRole } from './entities/user.entity.js';
 
-const INITIAL_USERS: User[] = [
-  {
-    id: 1,
-    name: 'Marcus Vance',
-    email: 'm.vance@titanathletics.io',
-    password: 'titan123',
-    role: 'customer',
-  },
-  {
-    id: 2,
-    name: 'Elena Rostova',
-    email: 'e.rostova@heavyiron.org',
-    password: 'titan123',
-    role: 'customer',
-  },
-  {
-    id: 3,
-    name: 'Damian Kross',
-    email: 'd.kross@titanathletics.io',
-    password: 'titan123',
-    role: 'customer',
-  },
-  {
-    id: 4,
-    name: 'Sarah Chen',
-    email: 's.chen@ironvault.org',
-    password: 'titan123',
-    role: 'customer',
-  },
-  {
-    id: 5,
-    name: 'Darius Thorne',
-    email: 'd.thorne@ironstrength.com',
-    password: 'titan123',
-    role: 'customer',
-  },
-  {
-    id: 6,
-    name: 'Cassandra Cole',
-    email: 'c.cole@apexfitness.org',
-    password: 'titan123',
-    role: 'customer',
-  },
-  {
-    id: 7,
-    name: 'Jordan Reyes',
-    email: 'staff@titanathletics.io',
-    password: 'staff123',
-    role: 'employee',
-  },
-  {
-    id: 8,
-    name: 'Avery Stone',
-    email: 'command@titanathletics.io',
-    password: 'admin123',
-    role: 'admin',
-  },
-];
+function toPublicUser(row: PrismaUser): PublicUser {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    branchId: row.branchId,
+  };
+}
 
-function stripPassword(user: User): PublicUser {
-  const { password: _password, ...safeUser } = user;
-  void _password;
-  return { ...safeUser };
+function toAuthLookupUser(row: PrismaUser): User {
+  return {
+    ...toPublicUser(row),
+    password: row.passwordHash,
+  };
 }
 
 @Injectable()
 export class UsersService {
-  private users: User[] = structuredClone(INITIAL_USERS);
-  private nextId = INITIAL_USERS.length + 1;
+  constructor(private readonly prisma: PrismaService) {}
 
-  findAll(filters?: {
+  async findAll(filters?: {
     role?: UserRole;
     email?: string;
-  }): Array<PublicUser | User> {
-    let result = this.users;
+  }): Promise<Array<PublicUser | User>> {
+    const hasEmailFilter =
+      filters?.email !== undefined && filters.email.trim() !== '';
 
-    if (filters?.role) {
-      result = result.filter((user) => user.role === filters.role);
+    const rows = await this.prisma.user.findMany({
+      where: {
+        ...(filters?.role ? { role: filters.role } : {}),
+        ...(hasEmailFilter
+          ? {
+              email: {
+                equals: filters.email!.trim().toLowerCase(),
+                mode: 'insensitive',
+              },
+            }
+          : {}),
+      },
+      orderBy: { id: 'asc' },
+    });
+
+    if (hasEmailFilter) {
+      // Pre-Week-8 compatibility: frontend login queries GET /users?email=...
+      return rows.map(toAuthLookupUser);
     }
 
-    if (filters?.email !== undefined && filters.email.trim() !== '') {
-      const normalizedEmail = filters.email.trim().toLowerCase();
-      // Pre-Week-8 compatibility: frontend mock login queries GET /users?email=...
-      // before JWT POST /auth/login is introduced in Week 8.
-      return structuredClone(
-        result.filter((user) => user.email.toLowerCase() === normalizedEmail),
-      );
-    }
-
-    return result.map(stripPassword);
+    return rows.map(toPublicUser);
   }
 
-  findOne(id: number): PublicUser {
-    const user = this.users.find((item) => item.id === id);
+  async findOne(id: number): Promise<PublicUser> {
+    const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) {
       throw new NotFoundException(`User #${id} was not found.`);
     }
-    return stripPassword(user);
+    return toPublicUser(user);
   }
 
-  findByIdOrNull(id: number): PublicUser | null {
-    const user = this.users.find((item) => item.id === id);
-    return user ? stripPassword(user) : null;
-  }
-
-  create(dto: CreateUserDto): PublicUser {
+  async create(dto: CreateUserDto): Promise<PublicUser> {
     const email = dto.email.trim().toLowerCase();
-    this.ensureUniqueEmail(email);
-
-    const created: User = {
-      id: this.nextId++,
-      name: dto.name.trim(),
-      email,
-      password: dto.password,
-      role: dto.role,
-    };
-
-    this.users.push(created);
-    return stripPassword(created);
+    try {
+      const created = await this.prisma.user.create({
+        data: {
+          name: dto.name.trim(),
+          email,
+          passwordHash: dto.password,
+          role: dto.role,
+          ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+        },
+      });
+      return toPublicUser(created);
+    } catch (error) {
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(
+          `A user with email "${email}" already exists.`,
+        );
+      }
+      if (isPrismaError(error, 'P2003')) {
+        throw new NotFoundException(`Branch #${dto.branchId} was not found.`);
+      }
+      throw error;
+    }
   }
 
-  update(id: number, dto: UpdateUserDto): PublicUser {
-    const index = this.users.findIndex((item) => item.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`User #${id} was not found.`);
+  async update(id: number, dto: UpdateUserDto): Promise<PublicUser> {
+    const email =
+      dto.email !== undefined ? dto.email.trim().toLowerCase() : undefined;
+
+    try {
+      const updated = await this.prisma.user.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(email !== undefined ? { email } : {}),
+          ...(dto.password !== undefined ? { passwordHash: dto.password } : {}),
+          ...(dto.role !== undefined ? { role: dto.role } : {}),
+          ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+        },
+      });
+      return toPublicUser(updated);
+    } catch (error) {
+      if (isPrismaError(error, 'P2025')) {
+        throw new NotFoundException(`User #${id} was not found.`);
+      }
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(
+          `A user with email "${email}" already exists.`,
+        );
+      }
+      if (isPrismaError(error, 'P2003')) {
+        throw new NotFoundException(`Branch #${dto.branchId} was not found.`);
+      }
+      throw error;
     }
-
-    const existing = this.users[index];
-    const nextEmail =
-      dto.email !== undefined ? dto.email.trim().toLowerCase() : existing.email;
-    this.ensureUniqueEmail(nextEmail, id);
-
-    const updated: User = {
-      ...existing,
-      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-      email: nextEmail,
-      ...(dto.password !== undefined ? { password: dto.password } : {}),
-      ...(dto.role !== undefined ? { role: dto.role } : {}),
-    };
-
-    this.users[index] = updated;
-    return stripPassword(updated);
   }
 
-  remove(id: number): void {
-    const index = this.users.findIndex((item) => item.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`User #${id} was not found.`);
-    }
-    this.users.splice(index, 1);
-  }
-
-  private ensureUniqueEmail(email: string, ignoreId?: number): void {
-    const duplicate = this.users.some(
-      (user) => user.id !== ignoreId && user.email.toLowerCase() === email,
-    );
-    if (duplicate) {
-      throw new ConflictException(
-        `A user with email "${email}" already exists.`,
-      );
-    }
+  async remove(id: number): Promise<void> {
+    // Transaction: deleting a user and any linked membership must succeed or fail together
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({ where: { id } });
+      if (!existing) {
+        throw new NotFoundException(`User #${id} was not found.`);
+      }
+      await tx.membership.deleteMany({ where: { userId: id } });
+      await tx.user.delete({ where: { id } });
+    });
   }
 }

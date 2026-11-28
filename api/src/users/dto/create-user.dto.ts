@@ -1,11 +1,14 @@
 import {
   IsEmail,
   IsIn,
+  IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Length,
   Matches,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { USER_ROLES, type UserRole } from '../entities/user.entity.js';
 
@@ -33,4 +36,9 @@ export class CreateUserDto {
 
   @IsIn(USER_ROLES)
   role: UserRole;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  branchId?: number;
 }

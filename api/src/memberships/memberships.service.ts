@@ -4,71 +4,22 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { UsersService } from '../users/users.service.js';
+import {
+  MembershipPlan as PrismaMembershipPlan,
+  type Membership as PrismaMembership,
+  type User as PrismaUser,
+} from '@prisma/client';
+import { isPrismaError } from '../prisma/prisma-errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateMembershipDto } from './dto/create-membership.dto.js';
+import { RegisterMemberDto } from './dto/register-member.dto.js';
 import { UpdateMembershipDto } from './dto/update-membership.dto.js';
 import type {
   Membership,
+  MembershipPlan,
   MembershipStatus,
   MembershipWithUser,
 } from './entities/membership.entity.js';
-
-const INITIAL_MEMBERSHIPS: Membership[] = [
-  {
-    id: 1,
-    userId: 1,
-    membershipCode: 'ETF-89241',
-    plan: 'Titan Pro Black',
-    registrationDate: '2026-01-15',
-    expirationDate: '2027-01-15',
-    status: 'active',
-  },
-  {
-    id: 2,
-    userId: 2,
-    membershipCode: 'ETF-91044',
-    plan: 'Titan Standard Iron',
-    registrationDate: '2025-11-15',
-    expirationDate: '2026-11-15',
-    status: 'active',
-  },
-  {
-    id: 3,
-    userId: 3,
-    membershipCode: 'ETF-73412',
-    plan: 'Titan Month-to-Month',
-    registrationDate: '2024-10-01',
-    expirationDate: '2025-10-01',
-    status: 'expired',
-  },
-  {
-    id: 4,
-    userId: 4,
-    membershipCode: 'ETF-80192',
-    plan: 'Titan Pro Black',
-    registrationDate: '2026-03-14',
-    expirationDate: '2027-03-14',
-    status: 'active',
-  },
-  {
-    id: 5,
-    userId: 5,
-    membershipCode: 'ETF-55012',
-    plan: 'Titan Standard Iron',
-    registrationDate: '2025-11-20',
-    expirationDate: '2026-11-20',
-    status: 'active',
-  },
-  {
-    id: 6,
-    userId: 6,
-    membershipCode: 'ETF-10499',
-    plan: 'Titan Month-to-Month',
-    registrationDate: '2025-04-01',
-    expirationDate: '2026-04-01',
-    status: 'expired',
-  },
-];
 
 export interface MembershipQuery {
   expand?: string;
@@ -79,44 +30,84 @@ export interface MembershipQuery {
   limit?: string;
 }
 
+const PLAN_TO_PRISMA: Record<MembershipPlan, PrismaMembershipPlan> = {
+  'Titan Month-to-Month': PrismaMembershipPlan.TITAN_MONTH_TO_MONTH,
+  'Titan Standard Iron': PrismaMembershipPlan.TITAN_STANDARD_IRON,
+  'Titan Pro Black': PrismaMembershipPlan.TITAN_PRO_BLACK,
+};
+
+const PRISMA_TO_PLAN: Record<PrismaMembershipPlan, MembershipPlan> = {
+  [PrismaMembershipPlan.TITAN_MONTH_TO_MONTH]: 'Titan Month-to-Month',
+  [PrismaMembershipPlan.TITAN_STANDARD_IRON]: 'Titan Standard Iron',
+  [PrismaMembershipPlan.TITAN_PRO_BLACK]: 'Titan Pro Black',
+};
+
+function toUtcDate(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
+
+function toIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 function todayIso(): string {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60_000;
   return new Date(now.getTime() - offset).toISOString().slice(0, 10);
 }
 
+function toMembershipOutput(
+  row: PrismaMembership & { user?: PrismaUser | null },
+  expandUser = false,
+): MembershipWithUser {
+  const base: Membership = {
+    id: row.id,
+    userId: row.userId,
+    membershipCode: row.membershipCode,
+    plan: PRISMA_TO_PLAN[row.plan],
+    registrationDate: toIsoDate(row.registrationDate),
+    expirationDate: toIsoDate(row.expirationDate),
+    status: row.status,
+  };
+
+  if (expandUser && row.user) {
+    return {
+      ...base,
+      user: {
+        id: row.user.id,
+        name: row.user.name,
+        email: row.user.email,
+        role: row.user.role,
+        branchId: row.user.branchId,
+      },
+    };
+  }
+
+  return base;
+}
+
 @Injectable()
 export class MembershipsService {
-  private memberships: Membership[] = structuredClone(INITIAL_MEMBERSHIPS);
-  private nextId = INITIAL_MEMBERSHIPS.length + 1;
+  constructor(private readonly prisma: PrismaService) {}
 
-  constructor(private readonly usersService: UsersService) {}
-
-  findAll(query: MembershipQuery = {}): MembershipWithUser[] {
-    let result = this.memberships;
-
+  async findAll(query: MembershipQuery = {}): Promise<MembershipWithUser[]> {
+    let parsedUserId: number | undefined;
     if (query.userId !== undefined && query.userId !== '') {
-      const parsedUserId = Number(query.userId);
+      parsedUserId = Number(query.userId);
       if (!Number.isInteger(parsedUserId) || parsedUserId < 1) {
         throw new BadRequestException(
           'userId query must be a positive integer.',
         );
       }
-      result = result.filter((item) => item.userId === parsedUserId);
     }
 
-    if (
-      query.membershipCode !== undefined &&
-      query.membershipCode.trim() !== ''
-    ) {
-      const code = query.membershipCode.trim().toUpperCase();
-      result = result.filter((item) => item.membershipCode === code);
-    }
+    const code =
+      query.membershipCode !== undefined && query.membershipCode.trim() !== ''
+        ? query.membershipCode.trim().toUpperCase()
+        : undefined;
 
-    if (query.status) {
-      result = result.filter((item) => item.status === query.status);
-    }
-
+    let skip: number | undefined;
+    let take: number | undefined;
     if (query.page !== undefined || query.limit !== undefined) {
       const page = Math.max(1, Number(query.page ?? 1));
       const limit = Math.max(1, Number(query.limit ?? 10));
@@ -125,128 +116,184 @@ export class MembershipsService {
           '_page and _limit must be positive integers.',
         );
       }
-      const start = (page - 1) * limit;
-      result = result.slice(start, start + limit);
+      skip = (page - 1) * limit;
+      take = limit;
     }
 
     const expandUser = query.expand === 'user';
-    return result.map((membership) => this.toOutput(membership, expandUser));
+    const rows = await this.prisma.membership.findMany({
+      where: {
+        ...(parsedUserId !== undefined ? { userId: parsedUserId } : {}),
+        ...(code !== undefined ? { membershipCode: code } : {}),
+        ...(query.status ? { status: query.status } : {}),
+      },
+      include: expandUser ? { user: true } : undefined,
+      orderBy: { id: 'asc' },
+      ...(skip !== undefined ? { skip } : {}),
+      ...(take !== undefined ? { take } : {}),
+    });
+
+    return rows.map((row) => toMembershipOutput(row, expandUser));
   }
 
-  findOne(id: number, expand?: string): MembershipWithUser {
-    const membership = this.memberships.find((item) => item.id === id);
-    if (!membership) {
+  async findOne(id: number, expand?: string): Promise<MembershipWithUser> {
+    const expandUser = expand === 'user';
+    const row = await this.prisma.membership.findUnique({
+      where: { id },
+      include: expandUser ? { user: true } : undefined,
+    });
+    if (!row) {
       throw new NotFoundException(`Membership #${id} was not found.`);
     }
-    return this.toOutput(membership, expand === 'user');
+    return toMembershipOutput(row, expandUser);
   }
 
-  create(dto: CreateMembershipDto): Membership {
-    // Verify linked user exists (404 if missing)
-    this.usersService.findOne(dto.userId);
-
+  async create(dto: CreateMembershipDto): Promise<Membership> {
     const code = dto.membershipCode.trim().toUpperCase();
-    this.ensureUniqueUser(dto.userId);
-    this.ensureUniqueCode(code);
     this.validateDates(dto.registrationDate, dto.expirationDate, true);
 
-    const created: Membership = {
-      id: this.nextId++,
-      userId: dto.userId,
-      membershipCode: code,
-      plan: dto.plan,
-      registrationDate: dto.registrationDate,
-      expirationDate: dto.expirationDate,
-      status: dto.status,
-    };
+    const userExists = await this.prisma.user.findUnique({
+      where: { id: dto.userId },
+      select: { id: true },
+    });
+    if (!userExists) {
+      throw new NotFoundException(`User #${dto.userId} was not found.`);
+    }
 
-    this.memberships.push(created);
-    return { ...created };
+    try {
+      const created = await this.prisma.membership.create({
+        data: {
+          userId: dto.userId,
+          membershipCode: code,
+          plan: PLAN_TO_PRISMA[dto.plan],
+          registrationDate: toUtcDate(dto.registrationDate),
+          expirationDate: toUtcDate(dto.expirationDate),
+          status: dto.status,
+        },
+      });
+      return toMembershipOutput(created);
+    } catch (error) {
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(
+          `User #${dto.userId} already has a membership or code "${code}" is already assigned.`,
+        );
+      }
+      throw error;
+    }
   }
 
-  update(id: number, dto: UpdateMembershipDto): Membership {
-    const index = this.memberships.findIndex((item) => item.id === id);
-    if (index === -1) {
+  /**
+   * Atomic customer + membership creation:
+   * Both writes (`users` and `memberships`) succeed or roll back together.
+   */
+  async registerCustomerWithMembership(
+    dto: RegisterMemberDto,
+  ): Promise<MembershipWithUser> {
+    const email = dto.email.trim().toLowerCase();
+    const code = dto.membershipCode.trim().toUpperCase();
+    this.validateDates(dto.registrationDate, dto.expirationDate, true);
+
+    try {
+      const created = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            name: dto.name.trim(),
+            email,
+            passwordHash: dto.password ?? code,
+            role: 'customer',
+            ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+          },
+        });
+
+        return tx.membership.create({
+          data: {
+            userId: user.id,
+            membershipCode: code,
+            plan: PLAN_TO_PRISMA[dto.plan],
+            registrationDate: toUtcDate(dto.registrationDate),
+            expirationDate: toUtcDate(dto.expirationDate),
+            status: dto.status,
+          },
+          include: { user: true },
+        });
+      });
+
+      return toMembershipOutput(created, true);
+    } catch (error) {
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(
+          `Email "${email}" or membership code "${code}" is already in use.`,
+        );
+      }
+      if (isPrismaError(error, 'P2003')) {
+        throw new NotFoundException(`Branch #${dto.branchId} was not found.`);
+      }
+      throw error;
+    }
+  }
+
+  async update(id: number, dto: UpdateMembershipDto): Promise<Membership> {
+    const existing = await this.prisma.membership.findUnique({ where: { id } });
+    if (!existing) {
       throw new NotFoundException(`Membership #${id} was not found.`);
     }
 
-    const existing = this.memberships[index];
-    const nextUserId = dto.userId ?? existing.userId;
-    const nextCode =
-      dto.membershipCode !== undefined
-        ? dto.membershipCode.trim().toUpperCase()
-        : existing.membershipCode;
-
     if (dto.userId !== undefined) {
-      this.usersService.findOne(dto.userId);
+      const userExists = await this.prisma.user.findUnique({
+        where: { id: dto.userId },
+        select: { id: true },
+      });
+      if (!userExists) {
+        throw new NotFoundException(`User #${dto.userId} was not found.`);
+      }
     }
-    this.ensureUniqueUser(nextUserId, id);
-    this.ensureUniqueCode(nextCode, id);
 
-    const nextRegistrationDate =
-      dto.registrationDate ?? existing.registrationDate;
-    const nextExpirationDate = dto.expirationDate ?? existing.expirationDate;
+    const nextRegistration =
+      dto.registrationDate ?? toIsoDate(existing.registrationDate);
+    const nextExpiration =
+      dto.expirationDate ?? toIsoDate(existing.expirationDate);
     this.validateDates(
-      nextRegistrationDate,
-      nextExpirationDate,
+      nextRegistration,
+      nextExpiration,
       dto.registrationDate !== undefined,
     );
 
-    const updated: Membership = {
-      ...existing,
-      userId: nextUserId,
-      membershipCode: nextCode,
-      ...(dto.plan !== undefined ? { plan: dto.plan } : {}),
-      registrationDate: nextRegistrationDate,
-      expirationDate: nextExpirationDate,
-      ...(dto.status !== undefined ? { status: dto.status } : {}),
-    };
+    const nextCode =
+      dto.membershipCode !== undefined
+        ? dto.membershipCode.trim().toUpperCase()
+        : undefined;
 
-    this.memberships[index] = updated;
-    return { ...updated };
-  }
-
-  remove(id: number): void {
-    const index = this.memberships.findIndex((item) => item.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`Membership #${id} was not found.`);
-    }
-    this.memberships.splice(index, 1);
-  }
-
-  private toOutput(
-    membership: Membership,
-    expandUser: boolean,
-  ): MembershipWithUser {
-    if (!expandUser) {
-      return { ...membership };
-    }
-    const user = this.usersService.findByIdOrNull(membership.userId);
-    return {
-      ...membership,
-      ...(user ? { user } : {}),
-    };
-  }
-
-  private ensureUniqueUser(userId: number, ignoreId?: number): void {
-    const duplicate = this.memberships.some(
-      (item) => item.id !== ignoreId && item.userId === userId,
-    );
-    if (duplicate) {
-      throw new ConflictException(
-        `User #${userId} already has a membership record.`,
-      );
+    try {
+      const updated = await this.prisma.membership.update({
+        where: { id },
+        data: {
+          ...(dto.userId !== undefined ? { userId: dto.userId } : {}),
+          ...(nextCode !== undefined ? { membershipCode: nextCode } : {}),
+          ...(dto.plan !== undefined ? { plan: PLAN_TO_PRISMA[dto.plan] } : {}),
+          registrationDate: toUtcDate(nextRegistration),
+          expirationDate: toUtcDate(nextExpiration),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+        },
+      });
+      return toMembershipOutput(updated);
+    } catch (error) {
+      if (isPrismaError(error, 'P2002')) {
+        throw new ConflictException(
+          'That user already has a membership or the membership code is already assigned.',
+        );
+      }
+      throw error;
     }
   }
 
-  private ensureUniqueCode(code: string, ignoreId?: number): void {
-    const duplicate = this.memberships.some(
-      (item) => item.id !== ignoreId && item.membershipCode === code,
-    );
-    if (duplicate) {
-      throw new ConflictException(
-        `Membership code "${code}" is already assigned.`,
-      );
+  async remove(id: number): Promise<void> {
+    try {
+      await this.prisma.membership.delete({ where: { id } });
+    } catch (error) {
+      if (isPrismaError(error, 'P2025')) {
+        throw new NotFoundException(`Membership #${id} was not found.`);
+      }
+      throw error;
     }
   }
 
