@@ -1,15 +1,33 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import logoUrl from '@/images/logo.png'
 import BranchOverview from '@/components/admin/BranchOverview.vue'
 import EmployeeOverview from '@/components/admin/EmployeeOverview.vue'
 import MemberOverview from '@/components/admin/MemberOverview.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useBranchesStore } from '@/stores/branches'
 
 const router = useRouter()
 const auth = useAuthStore()
+const branchStore = useBranchesStore()
 const activeOverview = ref<'members' | 'employees' | 'branches'>('members')
+
+const userInitials = computed(() => {
+  const name = auth.user?.name?.trim()
+  if (!name) return 'AD'
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+})
+
+const stationBranchName = computed(() => {
+  const bId = auth.user?.branchId
+  const found = bId ? branchStore.items.find((b) => b.id === bId) : branchStore.items[0]
+  return found?.name ?? 'Earth-Titan HQ'
+})
 
 function overviewFromHash(): 'members' | 'employees' | 'branches' {
   if (window.location.hash === '#employee') return 'employees'
@@ -36,6 +54,7 @@ function syncOverviewFromHash() {
 
 onMounted(() => {
   syncOverviewFromHash()
+  if (branchStore.status === 'idle') void branchStore.fetchAll()
   window.addEventListener('hashchange', syncOverviewFromHash)
 })
 
@@ -49,7 +68,7 @@ onBeforeUnmount(() => {
     <aside class="sidebar">
       <div>
         <div class="brand"><img :src="logoUrl" alt="Earth-Titan Fitness" /></div>
-        <div class="facility"><span>FACILITY STATION</span><strong>Downtown Iron Gym</strong><i /></div>
+        <div class="facility"><span>FACILITY STATION</span><strong>{{ stationBranchName }}</strong><i /></div>
         <nav>
           <button :class="{ active: activeOverview === 'employees' }" type="button" @click="selectOverview('employees')">▣ <span>Employee Overview</span></button>
           <button :class="{ active: activeOverview === 'members' }" type="button" @click="selectOverview('members')">♟ <span>Member Overview</span></button>
@@ -60,7 +79,7 @@ onBeforeUnmount(() => {
       <div class="sidebar-footer"><strong>{{ auth.user?.name ?? 'Administrator' }}</strong><small>Gym Administrator</small><button class="logout-button" type="button" @click="logout">↪ Logout</button></div>
     </aside>
     <main>
-      <header class="topbar"><div><span class="eyebrow">COMMAND CENTER / OPERATIONS</span><h1>{{ activeOverview === 'members' ? 'Member Overview' : activeOverview === 'employees' ? 'Employee Overview' : 'Branch Overview' }}</h1></div><div class="topbar-user"><span class="online" /> SYSTEM ONLINE <b>MV</b></div></header>
+      <header class="topbar"><div><span class="eyebrow">COMMAND CENTER / OPERATIONS</span><h1>{{ activeOverview === 'members' ? 'Member Overview' : activeOverview === 'employees' ? 'Employee Overview' : 'Branch Overview' }}</h1></div><div class="topbar-user"><span class="online" /> SYSTEM ONLINE <b>{{ userInitials }}</b></div></header>
       <section class="content">
         <MemberOverview v-if="activeOverview === 'members'" />
         <EmployeeOverview v-else-if="activeOverview === 'employees'" />

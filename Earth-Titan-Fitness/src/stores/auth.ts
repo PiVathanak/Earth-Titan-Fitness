@@ -73,6 +73,23 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(STORAGE_KEY)
   }
 
-  return { user, loading, error, isLoggedIn, role, login, logout }
+  async function refreshSession() {
+    if (!user.value) return
+    try {
+      const fresh = await usersApi.get(user.value.id)
+      const { password: _omit, ...safeUser } = fresh
+      void _omit
+      user.value = safeUser
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(safeUser))
+    } catch {
+      // Keep cached session if offline
+    }
+  }
+
+  if (user.value) {
+    void refreshSession()
+  }
+
+  return { user, loading, error, isLoggedIn, role, login, logout, refreshSession }
 })
 

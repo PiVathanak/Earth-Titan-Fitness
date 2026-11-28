@@ -91,7 +91,7 @@ function submit() {
       </div>
       <form novalidate @submit.prevent="submit">
         <label :class="{ invalid: show('name') }">Full name
-          <input v-model="form.name" type="text" placeholder="Marcus Vance" :aria-invalid="!!show('name')" aria-describedby="err-name" @blur="touched.name = true" />
+          <input v-model="form.name" type="text" placeholder="Sokha Chan" :aria-invalid="!!show('name')" aria-describedby="err-name" @blur="touched.name = true" />
           <small v-if="show('name')" id="err-name" class="error">{{ errors.name }}</small>
         </label>
         <label :class="{ invalid: show('email') }">Email address
