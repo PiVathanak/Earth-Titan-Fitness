@@ -401,7 +401,7 @@ const standards = [
         </section>
 
         <!-- Membership Options -->
-        <section id="membership-options" class="w-full py-margin bg-surface-container-lowest">
+        <section id="membership-options" class="w-full py-margin bg-surface-container-lowest scroll-mt-20">
           <div class="max-w-7xl mx-auto px-margin">
             <div
               class="flex flex-col md:flex-row md:items-end justify-between mb-space-xl gap-space-md"

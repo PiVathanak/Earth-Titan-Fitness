@@ -83,7 +83,17 @@ const router = createRouter({
       component: () => import('../views/NotFoundPage.vue'),
     },
   ],
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior(to, _from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.hash) {
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({ el: to.hash, top: 80, behavior: 'smooth' })
+        }, 60)
+      })
+    }
+    return { top: 0 }
+  },
 })
 
 // Role guard: not logged in -> /login, wrong role -> that role's own home page.

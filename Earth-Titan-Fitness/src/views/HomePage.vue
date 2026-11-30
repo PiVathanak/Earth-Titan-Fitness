@@ -20,7 +20,7 @@ const filter = ref<'all' | 'open'>('all')
 const heroMetrics = computed(() => [
   {
     label: 'Global Facilities',
-    value: String(branchStore.items.length || 4),
+    value: String(branchStore.items.length),
     suffix: {
       type: 'text',
       text: 'TIER',
@@ -211,12 +211,12 @@ const benefits = [
                     >arrow_forward</span
                   >
                 </a>
-                <a
+                <RouterLink
                   class="inline-flex items-center justify-center px-space-xl py-space-md rounded-lg font-headline-sm text-headline-sm uppercase text-on-surface bg-surface-container-high hover:bg-surface-container-highest transition-colors shadow-md"
-                  href="#membership"
+                  :to="{ path: '/about', hash: '#membership-options' }"
                 >
                   VIEW MEMBERSHIP
-                </a>
+                </RouterLink>
               </div>
             </div>
 
