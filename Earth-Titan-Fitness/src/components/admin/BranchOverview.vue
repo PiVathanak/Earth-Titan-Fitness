@@ -174,6 +174,9 @@ async function toggleBranchTodayStatus(branch: GymBranch, currentlyOpen: boolean
             <span>REGULAR HOURS</span>
             <strong>{{ view.regular[0] }}</strong>
             <small>{{ view.regular[1] }}</small>
+            <span class="holiday-divider">{{ view.holidayLabel }}</span>
+            <strong>{{ view.holidayTitle }}</strong>
+            <small>{{ view.holidaySub }}</small>
           </div>
           <div v-if="raw.amenities.length" class="card-amenities">
             <span v-for="amenity in raw.amenities.slice(0, 4)" :key="amenity.label" class="card-amenity">
@@ -234,7 +237,7 @@ async function toggleBranchTodayStatus(branch: GymBranch, currentlyOpen: boolean
 .branch-card h4,.provision-card h4{margin:.35rem 0 .2rem;color:#fff;font:700 1.15rem Oswald,sans-serif;text-transform:uppercase}
 .branch-address{margin:0;color:#999;font-size:.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .branch-image{height:8rem;margin:.75rem 0;overflow:hidden;background:#292929;border-radius:.3rem}.branch-image img{width:100%;height:100%;object-fit:cover}
-.hours{display:grid;gap:.2rem;padding:.75rem;background:#0e0e0e;border-radius:.4rem}.hours span{color:#999;font-size:.62rem;letter-spacing:.08em}.hours strong{font-size:.8rem;color:#fff}.hours small{color:#888;font-size:.72rem}
+.hours{display:grid;gap:.2rem;padding:.75rem;background:#0e0e0e;border-radius:.4rem}.hours span{color:#999;font-size:.62rem;letter-spacing:.08em;text-transform:uppercase}.hours .holiday-divider{margin-top:.45rem;padding-top:.45rem;border-top:1px solid #222;color:#ff6b72}.hours strong{font-size:.8rem;color:#fff}.hours small{color:#888;font-size:.72rem}
 .card-amenities{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.65rem}
 .card-amenity{display:inline-flex;align-items:center;gap:.25rem;padding:.2rem .45rem;background:#272727;border-radius:.25rem;color:#d4d4d4;font:700 .62rem Oswald,sans-serif;letter-spacing:.04em;text-transform:uppercase}
 .card-amenity i{color:#e50914;font-size:.8rem;font-style:normal}

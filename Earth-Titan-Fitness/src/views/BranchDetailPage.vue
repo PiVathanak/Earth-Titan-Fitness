@@ -106,12 +106,16 @@ const notFound = computed(() => store.currentStatus === 'error' && store.current
           </div>
 
           <section class="bg-surface-container p-5 rounded-xl mt-4">
-            <h2 class="font-label-caps uppercase text-secondary text-sm mb-3">Upcoming holiday schedule</h2>
+            <h2 class="font-label-caps uppercase text-secondary text-sm mb-3">Holiday schedule</h2>
             <p v-if="branch.upcomingHolidays.length === 0" class="text-secondary">
               No holiday changes scheduled. Regular hours apply.
             </p>
             <ul v-else class="divide-y divide-surface-container-highest">
-              <li v-for="h in branch.upcomingHolidays" :key="h.date" class="flex justify-between py-2">
+              <li
+                v-for="(h, idx) in branch.upcomingHolidays"
+                :key="`${h.date}-${idx}`"
+                class="flex justify-between py-2"
+              >
                 <span>{{ formatDate(h.date) }} — {{ h.name }}</span>
                 <span
                   :class="h.type === 'closed' ? 'text-error' : h.type === 'adjusted' ? 'text-amber-400' : 'text-emerald-400'"

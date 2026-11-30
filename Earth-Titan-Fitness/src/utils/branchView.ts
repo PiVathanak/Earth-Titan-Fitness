@@ -112,10 +112,11 @@ export function toBranchCard(branch: GymBranch, now = new Date()): BranchCard {
       minutes < toMinutes(hours.open) ? `CLOSED (Opens at ${hours.open})` : 'CLOSED (Opens tomorrow)'
   }
 
-  const upcoming = branch.holidaySchedule
-    .filter((h) => h.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date))
-  const next = upcoming[0]
+  const sortedHolidays = [...branch.holidaySchedule].sort((a, b) => a.date.localeCompare(b.date))
+  const upcoming = sortedHolidays.filter((h) => h.date >= today)
+  const past = sortedHolidays.filter((h) => h.date < today)
+  const orderedHolidays = [...upcoming, ...past]
+  const featured = upcoming[0] ?? past[past.length - 1]
 
   return {
     id: branch.id,
@@ -136,17 +137,19 @@ export function toBranchCard(branch: GymBranch, now = new Date()): BranchCard {
           `Sat-Sun: ${branch.weekendOpeningTime} - ${branch.weekendClosingTime}`,
         ],
     todayHours: branch.is24Hours ? '24 hours' : hours ? `${hours.open} - ${hours.close}` : 'Closed',
-    holidayLabel: next?.type === 'closed' ? 'Holiday Notice' : 'Holiday Schedule Status',
-    holidayTitle: next ? holidayTitle(next) : 'Regular Operation',
-    holidayTitleClass: !next
+    holidayLabel: featured?.type === 'closed' ? 'Holiday Notice' : 'Holiday Schedule Status',
+    holidayTitle: featured ? holidayTitle(featured) : 'Regular Operation',
+    holidayTitleClass: !featured
       ? 'text-on-surface'
-      : next.type === 'closed'
+      : featured.type === 'closed'
         ? 'text-error'
-        : next.type === 'adjusted'
+        : featured.type === 'adjusted'
           ? 'text-amber-400'
           : 'text-emerald-400',
-    holidaySub: next ? `${next.name} · ${formatDate(next.date)}` : 'No upcoming holidays',
-    upcomingHolidays: upcoming,
+    holidaySub: featured
+      ? `${featured.name} · ${formatDate(featured.date)}${orderedHolidays.length > 1 ? ` (+${orderedHolidays.length - 1} more)` : ''}`
+      : 'No holiday overrides scheduled',
+    upcomingHolidays: orderedHolidays,
     amenities: branch.amenities,
   }
 }

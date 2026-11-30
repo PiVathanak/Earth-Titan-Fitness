@@ -4,6 +4,7 @@ import type { NewBranch } from '@/api/branches'
 import type { Amenity, GymBranch, HolidayEntry, HolidayType } from '@/types/api'
 import { useBranchesStore } from '@/stores/branches'
 import { BRANCH_IMAGE_OPTIONS, PRESET_AMENITIES, resolveBranchImage } from '@/utils/branchView'
+import { todayIso } from '@/utils/membership'
 
 const props = defineProps<{
   open: boolean
@@ -139,7 +140,7 @@ function clearAmenities() {
 
 function addHolidayRow() {
   form.holidaySchedule.push({
-    date: '',
+    date: todayIso(),
     name: '',
     type: 'closed',
   })
