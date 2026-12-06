@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import { homeForRole, useAuthStore } from '@/stores/auth'
+import { useBranchesStore } from '@/stores/branches'
 import type { UserRole } from '@/types/api'
 
 type Role = 'member' | 'staff' | 'admin'
+type AuthMode = 'login' | 'register'
 
 const roles: { key: Role; label: string; icon: string }[] = [
   { key: 'member', label: 'CUSTOMER', icon: 'person' },
@@ -13,10 +15,16 @@ const roles: { key: Role; label: string; icon: string }[] = [
   { key: 'admin', label: 'COMMAND', icon: 'security' },
 ]
 
+const planOptions = [
+  'Titan Month-to-Month',
+  'Titan Standard Iron',
+  'Titan Pro Black',
+] as const
+
 // Per-role text that changes when a tab is selected
 const presets: Record<Role, { placeholder: string; btnText: string }> = {
   member: {
-    placeholder: 'athlete@titanathletics.io',
+    placeholder: 's.chan@titanathletics.io',
     btnText: 'AUTHENTICATE & ENTER PORTAL',
   },
   staff: {
@@ -29,12 +37,16 @@ const presets: Record<Role, { placeholder: string; btnText: string }> = {
   },
 }
 
+const mode = ref<AuthMode>('login')
 const currentRole = ref<Role>('member')
 
 const form = reactive({
+  name: '',
   email: '',
   password: '',
   gymId: '',
+  branchId: 1,
+  plan: 'Titan Month-to-Month',
   remember: true,
 })
 
@@ -43,22 +55,50 @@ const showGymId = ref(false)
 const granted = ref(false)
 
 const auth = useAuthStore()
+const branchStore = useBranchesStore()
 const router = useRouter()
 const route = useRoute()
 const isSubmitting = computed(() => auth.loading)
 
-// Login tab -> role stored in db.json
+onMounted(async () => {
+  if (branchStore.status === 'idle') {
+    await branchStore.fetchAll()
+  }
+  if (branchStore.items[0]) {
+    form.branchId = branchStore.items[0].id
+  }
+})
+
+// Login tab -> role stored in PostgreSQL
 const roleMap: Record<Role, UserRole> = { member: 'customer', staff: 'employee', admin: 'admin' }
 
 const status = reactive({ visible: false, text: '', icon: 'info', isError: false })
 
 // ---- Validation: one message per field, shown under the input ----
-type Field = 'email' | 'password' | 'gymId'
-const touched = reactive<Record<Field, boolean>>({ email: false, password: false, gymId: false })
+type Field = 'name' | 'email' | 'password' | 'gymId'
+const touched = reactive<Record<Field, boolean>>({
+  name: false,
+  email: false,
+  password: false,
+  gymId: false,
+})
 const submitted = ref(false)
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const NAME_RE = /^[A-Za-z][A-Za-z .'-]*$/
+
+const isCustomer = computed(() => mode.value === 'login' && currentRole.value === 'member')
 
 const errors = computed<Record<Field, string>>(() => ({
+  name:
+    mode.value !== 'register'
+      ? ''
+      : !form.name.trim()
+        ? 'Full name is required.'
+        : form.name.trim().length < 2 || form.name.trim().length > 60
+          ? 'Name must be between 2 and 60 characters.'
+          : !NAME_RE.test(form.name.trim())
+            ? 'Name may only contain letters, spaces, dots, apostrophes, or hyphens.'
+            : '',
   email: !form.email.trim()
     ? 'Email address is required.'
     : !EMAIL_RE.test(form.email.trim())
@@ -80,22 +120,43 @@ const errors = computed<Record<Field, string>>(() => ({
 const showError = (field: Field) => (touched[field] || submitted.value) && errors.value[field]
 const isValid = computed(() => Object.values(errors.value).every((m) => !m))
 
-const emailPlaceholder = computed(() => presets[currentRole.value].placeholder)
-const isCustomer = computed(() => currentRole.value === 'member')
+const emailPlaceholder = computed(() =>
+  mode.value === 'register' ? 'athlete@titanathletics.io' : presets[currentRole.value].placeholder,
+)
 
 const buttonLabel = computed(() => {
-  if (isSubmitting.value) return 'VERIFYING CREDENTIAL CRYPTOGRAM...'
+  if (isSubmitting.value) {
+    return mode.value === 'register'
+      ? 'PROVISIONING CREDENTIAL & GYM PASS...'
+      : 'VERIFYING CREDENTIAL CRYPTOGRAM...'
+  }
   if (granted.value) return 'ACCESS GRANTED'
-  return presets[currentRole.value].btnText
+  return mode.value === 'register'
+    ? 'REGISTER & ISSUE TITAN PASS'
+    : presets[currentRole.value].btnText
 })
+
+function resetValidation() {
+  touched.name = false
+  touched.email = false
+  touched.password = false
+  touched.gymId = false
+  submitted.value = false
+  granted.value = false
+  status.visible = false
+}
 
 function setRole(role: Role) {
   currentRole.value = role
-  granted.value = false
-  status.visible = false
+  resetValidation()
   if (role !== 'member') {
     form.gymId = ''
   }
+}
+
+function switchMode(nextMode: AuthMode) {
+  mode.value = nextMode
+  resetValidation()
 }
 
 function showStatus(text: string, icon = 'info', isError = false) {
@@ -105,7 +166,19 @@ function showStatus(text: string, icon = 'info', isError = false) {
   status.visible = true
 }
 
-async function handleAuthenticate() {
+function resolvePostLoginPath(role: UserRole): string {
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
+  if (!redirect || !redirect.startsWith('/')) {
+    return homeForRole[role]
+  }
+  // Only honor redirect if compatible with the user's role
+  if (redirect.startsWith('/admin') && role !== 'admin') return homeForRole[role]
+  if (redirect.startsWith('/employee-status') && role === 'customer') return homeForRole[role]
+  if (redirect.startsWith('/membership') && role !== 'customer') return homeForRole[role]
+  return redirect
+}
+
+async function handleSubmit() {
   if (isSubmitting.value) return
   submitted.value = true
   granted.value = false
@@ -113,29 +186,62 @@ async function handleAuthenticate() {
     showStatus('Please fix the highlighted fields.', 'error', true)
     return
   }
-  showStatus('Routing SHA-256 signature to Node Cluster 01...', 'lock')
+
+  if (mode.value === 'register') {
+    showStatus('Encrypting password with Argon2 & issuing Gym ID...', 'person_add')
+    try {
+      const res = await auth.register(
+        {
+          name: form.name,
+          email: form.email,
+          password: form.password,
+          branchId: form.branchId || undefined,
+          plan: form.plan,
+        },
+        form.remember,
+      )
+      granted.value = true
+      const issuedCode = res.membership?.membershipCode
+      showStatus(
+        issuedCode
+          ? `Registered! Your Gym ID is ${issuedCode} (save it for future sign-ins). Entering portal...`
+          : `Welcome, ${res.user.name}! Entering portal...`,
+        'verified_user',
+      )
+      await router.push(homeForRole[res.user.role])
+    } catch {
+      showStatus(auth.error ?? 'Registration failed.', 'error', true)
+    }
+    return
+  }
+
+  showStatus('Verifying Argon2 credential & issuing JWT...', 'lock')
 
   try {
-    const user = await auth.login(form.email, form.password, roleMap[currentRole.value], form.gymId)
+    const user = await auth.login(
+      form.email,
+      form.password,
+      roleMap[currentRole.value],
+      form.gymId,
+      form.remember,
+    )
     granted.value = true
     showStatus(`Session validated! Welcome, ${user.name}. Redirecting...`, 'verified_user')
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-    router.push(redirect ?? homeForRole[user.role])
+    await router.push(resolvePostLoginPath(user.role))
   } catch {
     showStatus(auth.error ?? 'Login failed.', 'error', true)
   }
 }
 
 function forgotPassword() {
-  alert('Reset link routed to active device phone / token.')
-}
-
-function joinFacility() {
-  alert('Redirecting to Earth-Titan Membership Inquiries.')
+  showStatus(
+    'Contact a Front Desk Officer or Administrator to reset your account passcode.',
+    'help',
+  )
 }
 
 function deskSupport() {
-  alert('Help Desk Hotline: +1 (800) TITAN-CORE')
+  showStatus('24/7 Duty Commander Line: (+855) 23 888 911', 'support_agent')
 }
 </script>
 
@@ -182,13 +288,17 @@ function deskSupport() {
                     >
                   </div>
                   <p class="font-label-caps text-label-caps text-secondary uppercase mt-0.5">
-                    HIGH-PERFORMANCE ATHLETIC NETWORK
+                    {{
+                      mode === 'register'
+                        ? 'NEW ATHLETE ENROLLMENT // JWT PORTAL'
+                        : 'HIGH-PERFORMANCE ATHLETIC NETWORK'
+                    }}
                   </p>
                 </div>
               </div>
 
-              <!-- Role tabs -->
-              <div class="mb-6">
+              <!-- Role tabs (Sign In mode only) -->
+              <div v-if="mode === 'login'" class="mb-6">
                 <label class="block font-label-caps text-label-caps text-secondary uppercase mb-2"
                   >ACCESS CLEARANCE TIER</label
                 >
@@ -212,7 +322,38 @@ function deskSupport() {
               </div>
 
               <!-- Form -->
-              <form class="space-y-4" novalidate @submit.prevent="handleAuthenticate">
+              <form class="space-y-4" novalidate @submit.prevent="handleSubmit">
+                <!-- Full Name (Register mode) -->
+                <div v-if="mode === 'register'" class="space-y-1.5">
+                  <label
+                    class="block font-label-caps text-label-caps text-secondary uppercase"
+                    for="fullName"
+                    >FULL NAME</label
+                  >
+                  <div class="relative flex items-center">
+                    <span
+                      class="material-symbols-outlined absolute left-3.5 text-secondary text-xl pointer-events-none"
+                      >person</span
+                    >
+                    <input
+                      id="fullName"
+                      v-model="form.name"
+                      name="name"
+                      type="text"
+                      autocomplete="name"
+                      placeholder="Sokha Chan"
+                      :aria-invalid="!!showError('name')"
+                      aria-describedby="name-error"
+                      class="w-full bg-surface-container pl-11 pr-4 py-3 rounded font-body-base text-body-base text-on-surface placeholder:text-secondary/50 focus:outline-none focus:bg-surface-container-high transition-all"
+                      :class="showError('name') ? 'ring-1 ring-error' : ''"
+                      @blur="touched.name = true"
+                    />
+                  </div>
+                  <p v-if="showError('name')" id="name-error" class="text-xs text-error">
+                    {{ errors.name }}
+                  </p>
+                </div>
+
                 <!-- Email -->
                 <div class="space-y-1.5">
                   <label
@@ -253,6 +394,7 @@ function deskSupport() {
                       >PASSWORD</label
                     >
                     <a
+                      v-if="mode === 'login'"
                       class="font-label-caps text-label-caps text-primary hover:underline uppercase"
                       href="#reset"
                       @click.prevent="forgotPassword"
@@ -268,7 +410,7 @@ function deskSupport() {
                       id="password"
                       v-model="form.password"
                       name="password"
-                      autocomplete="current-password"
+                      :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
                       placeholder="••••••••••••"
                       :type="showPassword ? 'text' : 'password'"
                       :aria-invalid="!!showError('password')"
@@ -292,7 +434,41 @@ function deskSupport() {
                   </p>
                 </div>
 
-                <!-- Customer OTP -->
+                <!-- Home Branch & Plan (Register mode) -->
+                <div v-if="mode === 'register'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="space-y-1.5">
+                    <label
+                      class="block font-label-caps text-label-caps text-secondary uppercase"
+                      for="homeBranch"
+                      >HOME BRANCH</label
+                    >
+                    <select
+                      id="homeBranch"
+                      v-model.number="form.branchId"
+                      class="w-full bg-surface-container px-3.5 py-3 rounded font-body-base text-body-base text-on-surface focus:outline-none focus:bg-surface-container-high"
+                    >
+                      <option v-for="b in branchStore.items" :key="b.id" :value="b.id">
+                        {{ b.name }}
+                      </option>
+                    </select>
+                  </div>
+                  <div class="space-y-1.5">
+                    <label
+                      class="block font-label-caps text-label-caps text-secondary uppercase"
+                      for="planSelect"
+                      >MEMBERSHIP PLAN</label
+                    >
+                    <select
+                      id="planSelect"
+                      v-model="form.plan"
+                      class="w-full bg-surface-container px-3.5 py-3 rounded font-body-base text-body-base text-on-surface focus:outline-none focus:bg-surface-container-high"
+                    >
+                      <option v-for="p in planOptions" :key="p" :value="p">{{ p }}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Customer OTP (Sign In Customer mode) -->
                 <div v-if="isCustomer" class="space-y-1.5">
                   <label
                     class="block font-label-caps text-label-caps text-secondary uppercase"
@@ -330,7 +506,7 @@ function deskSupport() {
                     {{ errors.gymId }}
                   </p>
                   <p v-else class="font-body-sm text-xs text-secondary/80">
-                    Enter your assigned Gym ID as your one-time verification passcode.
+                    Enter your assigned Gym ID as your verification passcode.
                   </p>
                 </div>
 
@@ -355,7 +531,9 @@ function deskSupport() {
                   class="w-full py-3.5 px-6 rounded bg-primary-container hover:bg-primary-container/90 active:scale-[0.99] text-on-primary font-headline-md text-headline-md tracking-wider uppercase flex items-center justify-center space-x-2 shadow-lg shadow-primary-container/20 transition-all cursor-pointer mt-2"
                   :class="isSubmitting ? 'opacity-80 pointer-events-none' : ''"
                 >
-                  <span class="material-symbols-outlined text-xl">lock_open</span>
+                  <span class="material-symbols-outlined text-xl">{{
+                    mode === 'register' ? 'person_add' : 'lock_open'
+                  }}</span>
                   <span>{{ buttonLabel }}</span>
                 </button>
               </form>
@@ -377,13 +555,22 @@ function deskSupport() {
               <div
                 class="pt-6 mt-6 border-t border-surface-container flex flex-col sm:flex-row items-center justify-between text-secondary gap-3"
               >
-                <div class="flex items-center space-x-2 text-xs font-body-sm">
+                <div v-if="mode === 'login'" class="flex items-center space-x-2 text-xs font-body-sm">
                   <span>Need membership access?</span>
                   <a
                     class="text-on-surface font-body-bold hover:text-primary transition-colors underline"
                     href="#register"
-                    @click.prevent="joinFacility"
+                    @click.prevent="switchMode('register')"
                     >Join Earth-Titan Facility</a
+                  >
+                </div>
+                <div v-else class="flex items-center space-x-2 text-xs font-body-sm">
+                  <span>Already have an account?</span>
+                  <a
+                    class="text-on-surface font-body-bold hover:text-primary transition-colors underline"
+                    href="#login"
+                    @click.prevent="switchMode('login')"
+                    >Sign In to Portal</a
                   >
                 </div>
                 <a

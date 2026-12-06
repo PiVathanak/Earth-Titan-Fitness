@@ -1,20 +1,42 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { usersApi } from '@/api/users'
-import { membershipsApi } from '@/api/memberships'
-import { errorMessage } from '@/api/http'
-import type { User, UserRole } from '@/types/api'
+import { authApi, type AuthResponse, type RegisterPayload, type SessionUser } from '@/api/auth'
+import {
+  ApiError,
+  errorMessage,
+  getAuthToken,
+  isAuthTokenPersisted,
+  onUnauthorizedResponse,
+  setAuthToken,
+} from '@/api/http'
+import type { UserRole } from '@/types/api'
 
-const STORAGE_KEY = 'etf-session'
+const USER_STORAGE_KEY = 'etf-session'
 
-type SessionUser = Omit<User, 'password'>
-
-function loadSession(): SessionUser | null {
+function loadCachedUser(): SessionUser | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw =
+      localStorage.getItem(USER_STORAGE_KEY) ?? sessionStorage.getItem(USER_STORAGE_KEY)
     return raw ? (JSON.parse(raw) as SessionUser) : null
   } catch {
     return null
+  }
+}
+
+function saveCachedUser(user: SessionUser | null, persist = true): void {
+  try {
+    localStorage.removeItem(USER_STORAGE_KEY)
+    sessionStorage.removeItem(USER_STORAGE_KEY)
+    if (user) {
+      const serialized = JSON.stringify(user)
+      if (persist) {
+        localStorage.setItem(USER_STORAGE_KEY, serialized)
+      } else {
+        sessionStorage.setItem(USER_STORAGE_KEY, serialized)
+      }
+    }
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -26,40 +48,73 @@ export const homeForRole: Record<UserRole, string> = {
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  const user = ref<SessionUser | null>(loadSession())
+  const initialToken = getAuthToken()
+  if (!initialToken) {
+    // Clean up any pre-JWT mock session from earlier milestones
+    saveCachedUser(null)
+  }
+
+  const token = ref<string | null>(initialToken)
+  const user = ref<SessionUser | null>(initialToken ? loadCachedUser() : null)
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  const isLoggedIn = computed(() => user.value !== null)
-  const role = computed<UserRole | null>(() => user.value?.role ?? null)
+  const isLoggedIn = computed(() => Boolean(token.value && user.value))
+  const role = computed<UserRole | null>(() =>
+    token.value ? (user.value?.role ?? null) : null,
+  )
 
-  /**
-   * Mock login against json-server: find the user by email and compare the password.
-   * In weeks 6–8 this becomes POST /auth/login returning a token.
-   */
-  async function login(email: string, password: string, expectedRole: UserRole, gymId?: string) {
+  function applyAuthSession(res: AuthResponse, persist = true) {
+    token.value = res.token
+    user.value = res.user
+    setAuthToken(res.token, persist)
+    saveCachedUser(res.user, persist)
+  }
+
+  async function login(
+    email: string,
+    password: string,
+    expectedRole: UserRole,
+    gymId?: string,
+    remember = true,
+  ): Promise<SessionUser> {
     loading.value = true
     error.value = null
     try {
-      const [found] = await usersApi.findByEmail(email.trim().toLowerCase())
-      if (!found || found.password !== password) {
-        throw new Error('Email or password is incorrect.')
-      }
-      if (found.role !== expectedRole) {
-        throw new Error(`This account is not a ${expectedRole} account. Choose the correct tab.`)
-      }
-      // Customers also confirm their Gym ID (membership code)
-      if (expectedRole === 'customer') {
-        const [membership] = await membershipsApi.findByUser(found.id)
-        if (!membership || membership.membershipCode !== gymId?.trim().toUpperCase()) {
-          throw new Error('Gym ID does not match this account.')
-        }
-      }
-      const { password: _omit, ...safeUser } = found
-      void _omit
-      user.value = safeUser
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(safeUser))
-      return safeUser
+      const res = await authApi.login({
+        email: email.trim().toLowerCase(),
+        password,
+        role: expectedRole,
+        ...(expectedRole === 'customer' && gymId?.trim()
+          ? { gymId: gymId.trim().toUpperCase() }
+          : {}),
+      })
+      applyAuthSession(res, remember)
+      return res.user
+    } catch (e) {
+      error.value = errorMessage(e)
+      throw e
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function register(
+    payload: RegisterPayload,
+    remember = true,
+  ): Promise<AuthResponse> {
+    loading.value = true
+    error.value = null
+    try {
+      const res = await authApi.register({
+        name: payload.name.trim(),
+        email: payload.email.trim().toLowerCase(),
+        password: payload.password,
+        ...(payload.branchId ? { branchId: payload.branchId } : {}),
+        ...(payload.plan ? { plan: payload.plan } : {}),
+      })
+      applyAuthSession(res, remember)
+      return res
     } catch (e) {
       error.value = errorMessage(e)
       throw e
@@ -69,27 +124,44 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function logout() {
+    token.value = null
     user.value = null
-    localStorage.removeItem(STORAGE_KEY)
+    error.value = null
+    setAuthToken(null)
+    saveCachedUser(null)
   }
 
   async function refreshSession() {
-    if (!user.value) return
+    if (!token.value) return
     try {
-      const fresh = await usersApi.get(user.value.id)
-      const { password: _omit, ...safeUser } = fresh
-      void _omit
-      user.value = safeUser
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(safeUser))
-    } catch {
-      // Keep cached session if offline
+      const freshUser = await authApi.me()
+      user.value = freshUser
+      saveCachedUser(freshUser, isAuthTokenPersisted())
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        logout()
+      }
     }
   }
 
-  if (user.value) {
+  onUnauthorizedResponse(() => {
+    logout()
+  })
+
+  if (token.value) {
     void refreshSession()
   }
 
-  return { user, loading, error, isLoggedIn, role, login, logout, refreshSession }
+  return {
+    token,
+    user,
+    loading,
+    error,
+    isLoggedIn,
+    role,
+    login,
+    register,
+    logout,
+    refreshSession,
+  }
 })
-

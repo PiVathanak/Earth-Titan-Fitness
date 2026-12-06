@@ -96,12 +96,23 @@ const router = createRouter({
   },
 })
 
-// Role guard: not logged in -> /login, wrong role -> that role's own home page.
-router.beforeEach((to) => {
+// Role & auth guard:
+// - Already signed-in users visiting /login go to their role's home page.
+// - Protected routes require a valid JWT session; wrong roles redirect to their own home page.
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+
+  if (auth.token && !auth.user) {
+    await auth.refreshSession()
+  }
+
+  if (to.name === 'login' && auth.isLoggedIn && auth.role) {
+    return homeForRole[auth.role]
+  }
+
   const roles = to.meta.roles
   if (!roles) return true
 
-  const auth = useAuthStore()
   if (!auth.isLoggedIn || !auth.role) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
