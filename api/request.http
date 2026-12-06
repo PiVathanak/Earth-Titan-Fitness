@@ -1,20 +1,47 @@
 @baseUrl = http://localhost:3000
-@adminToken = paste_admin_jwt_here
-@staffToken = paste_staff_jwt_here
-@customerToken = paste_customer_jwt_here
+@adminToken = {{loginAdmin.response.body.token}}
+@staffToken = {{loginStaff.response.body.token}}
+@customerToken = {{loginCustomer.response.body.token}}
 
 ###############################################################################
-# HEALTH CHECK
+# STEP 1: CLICK "Send Request" ON THESE 3 LOGINS FIRST (Auto-saves JWT tokens!)
 ###############################################################################
 
-### 0. Health Check (200 OK)
-GET {{baseUrl}}/
+### LOGIN 1 — Click "Send Request" first: Login as Admin (#8 Sovann Phan) -> 200 OK
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
 
-###############################################################################
-# AUTH MODULE (/auth) — Argon2 + JWT
-###############################################################################
+{
+  "email": "command@titanathletics.io",
+  "password": "admin123",
+  "role": "admin"
+}
 
-### A1. Register New Customer (201 Created — hashes password with argon2 + issues starter ETF-XXXXX pass)
+### LOGIN 2 — Click "Send Request" second: Login as Staff (#7 Rithy Sok) -> 200 OK
+# @name loginStaff
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "staff@titanathletics.io",
+  "password": "staff123",
+  "role": "employee"
+}
+
+### LOGIN 3 — Click "Send Request" third: Login as Customer (#1 Sokha Chan) -> 200 OK
+# @name loginCustomer
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "s.chan@titanathletics.io",
+  "password": "titan123",
+  "role": "customer",
+  "gymId": "ETF-89241"
+}
+
+### A1. Register New Customer (201 Created — Argon2 hash + starter ETF-XXXXX pass)
 POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
@@ -26,27 +53,56 @@ Content-Type: application/json
   "plan": "Titan Month-to-Month"
 }
 
-### A2. Login as Admin (200 OK — returns JWT token)
+### A2. Check Current Logged-In Admin via JWT (200 OK)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{adminToken}}
+
+###############################################################################
+# STEP 2: M3 WRONG-CASE TESTS (Click "Send Request" on each & check Status!)
+###############################################################################
+
+# --- TASK 1 WRONG CASES (Role Enum & 1:0..1 Ownership Relation) ---
+
+### W1-A [Task 1] Invalid Role "superadmin" -> Expect 400 Bad Request
+POST {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Fake Boss",
+  "email": "boss@titanathletics.io",
+  "password": "password123",
+  "role": "superadmin"
+}
+
+### W1-B [Task 1] Customer #1 Already Owns a Membership (1:0..1) -> Expect 409 Conflict
+POST {{baseUrl}}/memberships
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "userId": 1,
+  "membershipCode": "ETF-12345",
+  "plan": "Titan Month-to-Month",
+  "registrationDate": "2026-06-01",
+  "expirationDate": "2026-07-01",
+  "status": "active"
+}
+
+# --- TASK 2 WRONG CASES (Argon2, JWT, JwtAuthGuard 401, RolesGuard 403) ---
+
+### W2-A [Task 2] Wrong Password vs Argon2 Hash -> Expect 401 Unauthorized
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "email": "command@titanathletics.io",
-  "password": "admin123",
-  "role": "admin"
+  "email": "s.chan@titanathletics.io",
+  "password": "wrongpassword",
+  "role": "customer",
+  "gymId": "ETF-89241"
 }
 
-### A3. Login as Staff / Employee (200 OK — returns JWT token)
-POST {{baseUrl}}/auth/login
-Content-Type: application/json
-
-{
-  "email": "staff@titanathletics.io",
-  "password": "staff123",
-  "role": "employee"
-}
-
-### A4. Login as Customer with Gym ID (200 OK — returns JWT token)
+### W2-B [Task 2] Wrong Customer Gym ID -> Expect 401 Unauthorized
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
@@ -54,10 +110,10 @@ Content-Type: application/json
   "email": "s.chan@titanathletics.io",
   "password": "titan123",
   "role": "customer",
-  "gymId": "ETF-89241"
+  "gymId": "ETF-99999"
 }
 
-### A5. Login Role Mismatch (403 Forbidden)
+### W2-C [Task 2] Customer Logging In on Admin Tab -> Expect 403 Forbidden
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
@@ -67,18 +123,82 @@ Content-Type: application/json
   "role": "admin"
 }
 
-### A6. Current Authenticated User (200 OK)
+### W2-D [Task 2] No Token Sent (JwtAuthGuard) -> Expect 401 Unauthorized
 GET {{baseUrl}}/auth/me
+
+### W2-E [Task 2] Fake/Tampered JWT Token (JwtAuthGuard) -> Expect 401 Unauthorized
+GET {{baseUrl}}/auth/me
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.fake_payload.fake_signature
+
+### W2-F [Task 2] Customer Calling Admin Route (RolesGuard) -> Expect 403 Forbidden
+GET {{baseUrl}}/employees
+Authorization: Bearer {{customerToken}}
+
+# --- TASK 3 WRONG CASES (Service Ownership Checks -> 403 Forbidden) ---
+
+### W3-A [Task 3] Customer #1 Viewing Customer #2 Profile -> Expect 403 Forbidden
+GET {{baseUrl}}/users/2
+Authorization: Bearer {{customerToken}}
+
+### W3-B [Task 3] Customer #1 Editing Customer #2 Name -> Expect 403 Forbidden
+PATCH {{baseUrl}}/users/2
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "name": "Hacked Name"
+}
+
+### W3-C [Task 3] Customer #1 Trying to Change Own Role to "admin" -> Expect 403 Forbidden
+PATCH {{baseUrl}}/users/1
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "role": "admin"
+}
+
+### W3-D [Task 3] Customer #1 Viewing Customer #2 Membership -> Expect 403 Forbidden
+GET {{baseUrl}}/memberships/2
+Authorization: Bearer {{customerToken}}
+
+### W3-E [Task 3] Customer #1 Querying Another User's Membership -> Expect 403 Forbidden
+GET {{baseUrl}}/memberships?userId=2
+Authorization: Bearer {{customerToken}}
+
+### W3-F [Task 3] Customer #1 Using Staff Gym-ID Search -> Expect 403 Forbidden
+GET {{baseUrl}}/memberships?membershipCode=ETF-91044
+Authorization: Bearer {{customerToken}}
+
+### W3-G [Task 3] Admin #8 Trying to Delete Own Active Account -> Expect 403 Forbidden
+DELETE {{baseUrl}}/users/8
 Authorization: Bearer {{adminToken}}
 
-### A7. Current User Without Token (401 Unauthorized)
-GET {{baseUrl}}/auth/me
+# --- TASK 5 CONTRACT LAYERS DEMO (401 vs 403 vs 404 on Same Endpoint) ---
+
+### W5-A [Task 5] DELETE /branches/999 with NO Token -> Expect 401 Unauthorized
+DELETE {{baseUrl}}/branches/999
+
+### W5-B [Task 5] DELETE /branches/999 with Customer Token -> Expect 403 Forbidden
+DELETE {{baseUrl}}/branches/999
+Authorization: Bearer {{customerToken}}
+
+### W5-C [Task 5] DELETE /branches/999 with Admin Token -> Expect 404 Not Found
+DELETE {{baseUrl}}/branches/999
+Authorization: Bearer {{adminToken}}
+
+###############################################################################
+# HEALTH & FULL CRUD MODULE REQUESTS
+###############################################################################
+
+### 0. Health Check (200 OK)
+GET {{baseUrl}}/
 
 ###############################################################################
 # BRANCHES MODULE (/branches)
 ###############################################################################
 
-### 1. List All Seeded Branches (200 OK)
+### 1. List All Seeded Branches — Public, No Token Needed (200 OK)
 GET {{baseUrl}}/branches
 
 ### 2. Search Branches by Query `?q=` (200 OK)
@@ -87,19 +207,20 @@ GET {{baseUrl}}/branches?q=titanium
 ### 3. Get Single Branch by ID (200 OK)
 GET {{baseUrl}}/branches/1
 
-### 4. Get Single Branch — Non-Integer ID (400 Bad Request via ParseIntPipe)
+### 4. Get Single Branch — Non-Integer ID (400 Bad Request)
 GET {{baseUrl}}/branches/abc
 
 ### 5. Get Single Branch — Missing ID (404 Not Found)
 GET {{baseUrl}}/branches/999
 
-### 6. Create Branch — Valid Payload (201 Created)
+### 6. Create Branch — Admin Only (201 Created)
 POST {{baseUrl}}/branches
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
   "name": "Southside Powerhouse Arena",
-  "address": "1904 Industrial Road, South Metro, NY 10040",
+  "address": "1904 Industrial Road, Khan Mean Chey, Phnom Penh",
   "badge": "Branch 05",
   "openingTime": "06:00",
   "closingTime": "22:00",
@@ -122,11 +243,12 @@ Content-Type: application/json
 
 ### 7. Create Branch — Duplicate Name (409 Conflict)
 POST {{baseUrl}}/branches
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "name": "Downtown Titanium Flagship",
-  "address": "999 Duplicate Way, Central Metro, NY 10001",
+  "name": "BKK1 Titanium Flagship",
+  "address": "999 Duplicate Way, Phnom Penh",
   "openingTime": "06:00",
   "closingTime": "22:00",
   "weekendOpeningTime": "07:00",
@@ -136,6 +258,7 @@ Content-Type: application/json
 
 ### 8. Create Branch — DTO Validation Errors (400 Bad Request)
 POST {{baseUrl}}/branches
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -151,11 +274,12 @@ Content-Type: application/json
 
 ### 9. Create Branch — Invalid Operating Hours Order (400 Bad Request)
 POST {{baseUrl}}/branches
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
   "name": "Eastside Iron Vault",
-  "address": "220 Foundry Ave, East District, NY 10018",
+  "address": "220 Foundry Ave, Phnom Penh",
   "openingTime": "22:00",
   "closingTime": "06:00",
   "weekendOpeningTime": "07:00",
@@ -165,6 +289,7 @@ Content-Type: application/json
 
 ### 10. Update Branch — Partial Update (200 OK)
 PATCH {{baseUrl}}/branches/2
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -174,28 +299,35 @@ Content-Type: application/json
 
 ### 11. Delete Branch by ID (204 No Content)
 DELETE {{baseUrl}}/branches/5
+Authorization: Bearer {{adminToken}}
 
 ###############################################################################
 # USERS MODULE (/users)
 ###############################################################################
 
-### 12. List All Users — Password Stripped (200 OK)
+### 12. List All Users — Admin Only, Password Never Returned (200 OK)
 GET {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
 
 ### 13. Filter Users by Role `?role=customer` (200 OK)
 GET {{baseUrl}}/users?role=customer
+Authorization: Bearer {{adminToken}}
 
-### 14. Find User by Email `?email=` (Used by Frontend Login)
+### 14. Find User by Email `?email=` (200 OK)
 GET {{baseUrl}}/users?email=staff@titanathletics.io
+Authorization: Bearer {{adminToken}}
 
-### 15. Get Single User by ID (200 OK)
+### 15. Customer #1 Views Own Profile (200 OK — Ownership Allowed)
 GET {{baseUrl}}/users/1
+Authorization: Bearer {{customerToken}}
 
 ### 16. Get Single User — Missing ID (404 Not Found)
 GET {{baseUrl}}/users/999
+Authorization: Bearer {{adminToken}}
 
 ### 17. Create User — Valid Payload (201 Created)
 POST {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -207,18 +339,19 @@ Content-Type: application/json
 
 ### 18. Create User — Duplicate Email (409 Conflict)
 POST {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "name": "Marcus Clone",
-  "email": "m.vance@titanathletics.io",
+  "name": "Sokha Clone",
+  "email": "s.chan@titanathletics.io",
   "password": "password123",
   "role": "customer"
 }
 
 ### 19. Create User — DTO Validation Errors (400 Bad Request)
-# Tests: 1-char/numeric name, invalid email, short password (<6), invalid role
 POST {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -228,62 +361,42 @@ Content-Type: application/json
   "role": "superadmin"
 }
 
-### 20. Update User — Partial Update (200 OK)
-PATCH {{baseUrl}}/users/9
+### 20. Customer #1 Updates Own Name (200 OK — Ownership Allowed)
+PATCH {{baseUrl}}/users/1
+Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
 {
-  "name": "Viktor K. Drago"
+  "name": "Sokha Chan"
 }
 
 ###############################################################################
 # MEMBERSHIPS MODULE (/memberships)
 ###############################################################################
 
-### 21. List All Memberships with Linked User `?_expand=user` (200 OK)
+### 21. List All Memberships with Linked User — Staff/Admin (200 OK)
 GET {{baseUrl}}/memberships?_expand=user
+Authorization: Bearer {{staffToken}}
 
-### 22. Lookup Membership by Gym ID Code (US-03 Staff Check-In, 200 OK)
+### 22. Lookup Membership by Gym ID Code — Staff Check-In (200 OK)
 GET {{baseUrl}}/memberships?membershipCode=ETF-89241&_expand=user
+Authorization: Bearer {{staffToken}}
 
-### 23. Lookup Membership by User ID (US-02 Customer Portal, 200 OK)
+### 23. Customer #1 Views Own Membership (200 OK — Ownership Allowed)
 GET {{baseUrl}}/memberships?userId=1
+Authorization: Bearer {{customerToken}}
 
 ### 24. Paginate & Filter Memberships `?_page=1&_limit=3&status=active` (200 OK)
 GET {{baseUrl}}/memberships?_expand=user&status=active&_page=1&_limit=3
+Authorization: Bearer {{adminToken}}
 
-### 25. Get Single Membership by ID with User (200 OK)
+### 25. Get Single Membership #1 as Owner Customer #1 (200 OK)
 GET {{baseUrl}}/memberships/1?_expand=user
+Authorization: Bearer {{customerToken}}
 
-### 26. Create Membership — Valid Payload for User #9 (201 Created)
-# Run Request #17 first so User #9 exists without a membership
+### 26. Create Membership — Missing User Foreign Key (404 Not Found)
 POST {{baseUrl}}/memberships
-Content-Type: application/json
-
-{
-  "userId": 9,
-  "membershipCode": "ETF-44556",
-  "plan": "Titan Pro Black",
-  "registrationDate": "2026-11-24",
-  "expirationDate": "2027-11-24",
-  "status": "active"
-}
-
-### 27. Create Membership — User Already Has Membership (409 Conflict)
-POST {{baseUrl}}/memberships
-Content-Type: application/json
-
-{
-  "userId": 1,
-  "membershipCode": "ETF-99999",
-  "plan": "Titan Standard Iron",
-  "registrationDate": "2026-11-24",
-  "expirationDate": "2027-11-24",
-  "status": "active"
-}
-
-### 28. Create Membership — Missing User Foreign Key (404 Not Found)
-POST {{baseUrl}}/memberships
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -295,9 +408,9 @@ Content-Type: application/json
   "status": "active"
 }
 
-### 29. Create Membership — DTO & Date Validation Errors (400 Bad Request)
-# Tests: bad ETF-XXXXX code, invalid plan, and expirationDate <= registrationDate
+### 27. Create Membership — DTO & Date Validation Errors (400 Bad Request)
 POST {{baseUrl}}/memberships
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -309,17 +422,9 @@ Content-Type: application/json
   "status": "active"
 }
 
-### 30. Update Membership — Partial Update (200 OK)
-PATCH {{baseUrl}}/memberships/7
-Content-Type: application/json
-
-{
-  "plan": "Titan Standard Iron"
-}
-
-### 31. Atomic Customer + Membership Registration via Transaction (201 Created)
-# Creates both `users` and `memberships` in one Prisma `$transaction` (rolls back both if code conflicts)
+### 28. Atomic Customer + Membership Registration via Transaction (201 Created)
 POST {{baseUrl}}/memberships/register
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -333,21 +438,17 @@ Content-Type: application/json
   "status": "active"
 }
 
-### 32. Delete Membership & Linked User (204 No Content)
-DELETE {{baseUrl}}/memberships/7
-
-### 33. Delete User #9 — Transaction Deletes Any Linked Membership + User (204 No Content)
-DELETE {{baseUrl}}/users/9
-
 ###############################################################################
-# EMPLOYEES MODULE (/employees)
+# EMPLOYEES MODULE (/employees) — Admin Only
 ###############################################################################
 
-### 34. List All Employees with Assigned Branch (200 OK)
+### 29. List All Employees with Assigned Branch (200 OK)
 GET {{baseUrl}}/employees
+Authorization: Bearer {{adminToken}}
 
-### 35. Create Employee — Role Auto-Set to "staff" (201 Created)
+### 30. Create Employee — Role Auto-Set to "staff" (201 Created)
 POST {{baseUrl}}/employees
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -355,8 +456,9 @@ Content-Type: application/json
   "branchId": 1
 }
 
-### 36. Update Employee Name or Branch (200 OK)
+### 31. Update Employee Name or Branch (200 OK)
 PATCH {{baseUrl}}/employees/5
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -364,5 +466,6 @@ Content-Type: application/json
   "branchId": 2
 }
 
-### 37. Delete Employee (204 No Content)
+### 32. Delete Employee (204 No Content)
 DELETE {{baseUrl}}/employees/5
+Authorization: Bearer {{adminToken}}
