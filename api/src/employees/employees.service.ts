@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { isPrismaError } from '../prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateEmployeeDto } from './dto/create-employee.dto.js';
 import { UpdateEmployeeDto } from './dto/update-employee.dto.js';
+import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface.js';
 import type { Employee } from './entities/employee.entity.js';
 
 const EMPLOYEE_INCLUDE = {
@@ -67,13 +72,21 @@ export class EmployeesService {
     return toEmployeeOutput(row);
   }
 
-  async create(dto: CreateEmployeeDto): Promise<Employee> {
+  async create(
+    dto: CreateEmployeeDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<Employee> {
+    if (currentUser.role !== 'admin') {
+      throw new ForbiddenException('Only administrators can create employees.');
+    }
+
     try {
       const created = await this.prisma.employee.create({
         data: {
           name: dto.name.trim(),
           role: 'staff',
           branchId: dto.branchId,
+          createdById: currentUser.id,
         },
         include: EMPLOYEE_INCLUDE,
       });
@@ -86,7 +99,24 @@ export class EmployeesService {
     }
   }
 
-  async update(id: number, dto: UpdateEmployeeDto): Promise<Employee> {
+  async update(
+    id: number,
+    dto: UpdateEmployeeDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<Employee> {
+    const existing = await this.prisma.employee.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Employee #${id} was not found.`);
+    }
+    if (
+      currentUser.role !== 'admin' &&
+      existing.createdById !== currentUser.id
+    ) {
+      throw new ForbiddenException(
+        'You do not have permission to update this employee.',
+      );
+    }
+
     try {
       const updated = await this.prisma.employee.update({
         where: { id },
@@ -99,9 +129,6 @@ export class EmployeesService {
       });
       return toEmployeeOutput(updated);
     } catch (error) {
-      if (isPrismaError(error, 'P2025')) {
-        throw new NotFoundException(`Employee #${id} was not found.`);
-      }
       if (isPrismaError(error, 'P2003')) {
         throw new NotFoundException(`Branch #${dto.branchId} was not found.`);
       }
@@ -109,14 +136,20 @@ export class EmployeesService {
     }
   }
 
-  async remove(id: number): Promise<void> {
-    try {
-      await this.prisma.employee.delete({ where: { id } });
-    } catch (error) {
-      if (isPrismaError(error, 'P2025')) {
-        throw new NotFoundException(`Employee #${id} was not found.`);
-      }
-      throw error;
+  async remove(id: number, currentUser: AuthenticatedUser): Promise<void> {
+    const existing = await this.prisma.employee.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Employee #${id} was not found.`);
     }
+    if (
+      currentUser.role !== 'admin' &&
+      existing.createdById !== currentUser.id
+    ) {
+      throw new ForbiddenException(
+        'You do not have permission to delete this employee.',
+      );
+    }
+
+    await this.prisma.employee.delete({ where: { id } });
   }
 }

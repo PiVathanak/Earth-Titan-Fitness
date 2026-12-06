@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   MembershipPlan as PrismaMembershipPlan,
@@ -11,6 +12,7 @@ import {
 } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { isPrismaError } from '../prisma/prisma-errors.js';
+import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateMembershipDto } from './dto/create-membership.dto.js';
 import { RegisterMemberDto } from './dto/register-member.dto.js';
@@ -92,7 +94,10 @@ function toMembershipOutput(
 export class MembershipsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(query: MembershipQuery = {}): Promise<MembershipWithUser[]> {
+  async findAll(
+    query: MembershipQuery = {},
+    currentUser: AuthenticatedUser,
+  ): Promise<MembershipWithUser[]> {
     let parsedUserId: number | undefined;
     if (query.userId !== undefined && query.userId !== '') {
       parsedUserId = Number(query.userId);
@@ -107,6 +112,20 @@ export class MembershipsService {
       query.membershipCode !== undefined && query.membershipCode.trim() !== ''
         ? query.membershipCode.trim().toUpperCase()
         : undefined;
+
+    if (currentUser.role === 'customer') {
+      if (parsedUserId !== undefined && parsedUserId !== currentUser.id) {
+        throw new ForbiddenException(
+          'Customers can only view their own membership.',
+        );
+      }
+      if (code !== undefined) {
+        throw new ForbiddenException(
+          'Only staff and administrators can look up memberships by code.',
+        );
+      }
+      parsedUserId = currentUser.id;
+    }
 
     let skip: number | undefined;
     let take: number | undefined;
@@ -138,7 +157,11 @@ export class MembershipsService {
     return rows.map((row) => toMembershipOutput(row, expandUser));
   }
 
-  async findOne(id: number, expand?: string): Promise<MembershipWithUser> {
+  async findOne(
+    id: number,
+    expand: string | undefined,
+    currentUser: AuthenticatedUser,
+  ): Promise<MembershipWithUser> {
     const expandUser = expand === 'user';
     const row = await this.prisma.membership.findUnique({
       where: { id },
@@ -147,10 +170,22 @@ export class MembershipsService {
     if (!row) {
       throw new NotFoundException(`Membership #${id} was not found.`);
     }
+    if (currentUser.role === 'customer' && row.userId !== currentUser.id) {
+      throw new ForbiddenException('You can only access your own membership.');
+    }
     return toMembershipOutput(row, expandUser);
   }
 
-  async create(dto: CreateMembershipDto): Promise<Membership> {
+  async create(
+    dto: CreateMembershipDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<Membership> {
+    if (currentUser.role !== 'admin') {
+      throw new ForbiddenException(
+        'Only administrators can create memberships.',
+      );
+    }
+
     const code = dto.membershipCode.trim().toUpperCase();
     this.validateDates(dto.registrationDate, dto.expirationDate, true);
 
@@ -166,6 +201,7 @@ export class MembershipsService {
       const created = await this.prisma.membership.create({
         data: {
           userId: dto.userId,
+          createdById: currentUser.id,
           membershipCode: code,
           plan: PLAN_TO_PRISMA[dto.plan],
           registrationDate: toUtcDate(dto.registrationDate),
@@ -190,7 +226,14 @@ export class MembershipsService {
    */
   async registerCustomerWithMembership(
     dto: RegisterMemberDto,
+    currentUser: AuthenticatedUser,
   ): Promise<MembershipWithUser> {
+    if (currentUser.role !== 'admin') {
+      throw new ForbiddenException(
+        'Only administrators can register member subscriptions.',
+      );
+    }
+
     const email = dto.email.trim().toLowerCase();
     const code = dto.membershipCode.trim().toUpperCase();
     this.validateDates(dto.registrationDate, dto.expirationDate, true);
@@ -211,6 +254,7 @@ export class MembershipsService {
         return tx.membership.create({
           data: {
             userId: user.id,
+            createdById: currentUser.id,
             membershipCode: code,
             plan: PLAN_TO_PRISMA[dto.plan],
             registrationDate: toUtcDate(dto.registrationDate),
@@ -235,10 +279,23 @@ export class MembershipsService {
     }
   }
 
-  async update(id: number, dto: UpdateMembershipDto): Promise<Membership> {
+  async update(
+    id: number,
+    dto: UpdateMembershipDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<Membership> {
     const existing = await this.prisma.membership.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`Membership #${id} was not found.`);
+    }
+
+    if (
+      currentUser.role !== 'admin' &&
+      existing.createdById !== currentUser.id
+    ) {
+      throw new ForbiddenException(
+        'You do not have permission to modify this membership.',
+      );
     }
 
     if (dto.userId !== undefined) {
@@ -289,15 +346,22 @@ export class MembershipsService {
     }
   }
 
-  async remove(id: number): Promise<void> {
-    try {
-      await this.prisma.membership.delete({ where: { id } });
-    } catch (error) {
-      if (isPrismaError(error, 'P2025')) {
-        throw new NotFoundException(`Membership #${id} was not found.`);
-      }
-      throw error;
+  async remove(id: number, currentUser: AuthenticatedUser): Promise<void> {
+    const existing = await this.prisma.membership.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Membership #${id} was not found.`);
     }
+
+    if (
+      currentUser.role !== 'admin' &&
+      existing.createdById !== currentUser.id
+    ) {
+      throw new ForbiddenException(
+        'You do not have permission to delete this membership.',
+      );
+    }
+
+    await this.prisma.membership.delete({ where: { id } });
   }
 
   private validateDates(

@@ -2,10 +2,12 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import type { User as PrismaUser } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { isPrismaError } from '../prisma/prisma-errors.js';
+import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -50,7 +52,14 @@ export class UsersService {
     return rows.map(toPublicUser);
   }
 
-  async findOne(id: number): Promise<PublicUser> {
+  async findOne(
+    id: number,
+    currentUser: AuthenticatedUser,
+  ): Promise<PublicUser> {
+    if (currentUser.role === 'customer' && currentUser.id !== id) {
+      throw new ForbiddenException('You can only view your own profile.');
+    }
+
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) {
       throw new NotFoundException(`User #${id} was not found.`);
@@ -85,7 +94,25 @@ export class UsersService {
     }
   }
 
-  async update(id: number, dto: UpdateUserDto): Promise<PublicUser> {
+  async update(
+    id: number,
+    dto: UpdateUserDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<PublicUser> {
+    if (currentUser.role !== 'admin' && currentUser.id !== id) {
+      throw new ForbiddenException('You can only update your own account.');
+    }
+
+    if (
+      currentUser.role !== 'admin' &&
+      dto.role !== undefined &&
+      dto.role !== currentUser.role
+    ) {
+      throw new ForbiddenException(
+        'Only administrators can change user roles.',
+      );
+    }
+
     const email =
       dto.email !== undefined ? dto.email.trim().toLowerCase() : undefined;
     const passwordHash =
@@ -119,7 +146,16 @@ export class UsersService {
     }
   }
 
-  async remove(id: number): Promise<void> {
+  async remove(id: number, currentUser: AuthenticatedUser): Promise<void> {
+    if (currentUser.role !== 'admin') {
+      throw new ForbiddenException('Only administrators can delete users.');
+    }
+    if (currentUser.id === id) {
+      throw new ForbiddenException(
+        'You cannot delete your own active administrator account.',
+      );
+    }
+
     // Transaction: deleting a user and any linked membership must succeed or fail together
     await this.prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({ where: { id } });

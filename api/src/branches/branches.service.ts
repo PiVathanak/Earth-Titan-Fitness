@@ -3,9 +3,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { isPrismaError } from '../prisma/prisma-errors.js';
+import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateBranchDto } from './dto/create-branch.dto.js';
 import { UpdateBranchDto } from './dto/update-branch.dto.js';
@@ -97,7 +99,14 @@ export class BranchesService {
     return toBranchOutput(row);
   }
 
-  async create(dto: CreateBranchDto): Promise<GymBranch> {
+  async create(
+    dto: CreateBranchDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<GymBranch> {
+    if (currentUser.role !== 'admin') {
+      throw new ForbiddenException('Only administrators can create branches.');
+    }
+
     const name = dto.name.trim();
     const holidays = dto.holidaySchedule ?? [];
     const amenities = this.dedupeAmenities(dto.amenities ?? []);
@@ -127,6 +136,7 @@ export class BranchesService {
             weekendOpeningTime: dto.weekendOpeningTime,
             weekendClosingTime: dto.weekendClosingTime,
             is24Hours: dto.is24Hours,
+            createdById: currentUser.id,
             holidaySchedules: {
               create: holidays.map((h) => ({
                 date: toUtcDate(h.date),
@@ -155,7 +165,11 @@ export class BranchesService {
     }
   }
 
-  async update(id: number, dto: UpdateBranchDto): Promise<GymBranch> {
+  async update(
+    id: number,
+    dto: UpdateBranchDto,
+    currentUser: AuthenticatedUser,
+  ): Promise<GymBranch> {
     try {
       // Transaction: updating branch fields + replacing N:N amenities and 1:N holiday schedules atomically
       const updated = await this.prisma.$transaction(async (tx) => {
@@ -165,6 +179,14 @@ export class BranchesService {
         });
         if (!existingRow) {
           throw new NotFoundException(`Branch #${id} was not found.`);
+        }
+        if (
+          currentUser.role !== 'admin' &&
+          existingRow.createdById !== currentUser.id
+        ) {
+          throw new ForbiddenException(
+            'You do not have permission to update this branch.',
+          );
         }
 
         const existing = toBranchOutput(existingRow);
@@ -248,15 +270,20 @@ export class BranchesService {
     }
   }
 
-  async remove(id: number): Promise<void> {
-    try {
-      await this.prisma.gymBranch.delete({ where: { id } });
-    } catch (error) {
-      if (isPrismaError(error, 'P2025')) {
-        throw new NotFoundException(`Branch #${id} was not found.`);
-      }
-      throw error;
+  async remove(id: number, currentUser: AuthenticatedUser): Promise<void> {
+    const existing = await this.prisma.gymBranch.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Branch #${id} was not found.`);
     }
+    if (
+      currentUser.role !== 'admin' &&
+      existing.createdById !== currentUser.id
+    ) {
+      throw new ForbiddenException(
+        'You do not have permission to delete this branch.',
+      );
+    }
+    await this.prisma.gymBranch.delete({ where: { id } });
   }
 
   private dedupeAmenities(items: Amenity[]): Amenity[] {
