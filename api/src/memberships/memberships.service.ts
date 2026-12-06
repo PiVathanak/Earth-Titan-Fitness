@@ -9,6 +9,7 @@ import {
   type Membership as PrismaMembership,
   type User as PrismaUser,
 } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { isPrismaError } from '../prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateMembershipDto } from './dto/create-membership.dto.js';
@@ -193,6 +194,7 @@ export class MembershipsService {
     const email = dto.email.trim().toLowerCase();
     const code = dto.membershipCode.trim().toUpperCase();
     this.validateDates(dto.registrationDate, dto.expirationDate, true);
+    const passwordHash = await argon2.hash(dto.password ?? code);
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -200,7 +202,7 @@ export class MembershipsService {
           data: {
             name: dto.name.trim(),
             email,
-            passwordHash: dto.password ?? code,
+            passwordHash,
             role: 'customer',
             ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
           },

@@ -25,6 +25,8 @@ services:
     environment:
       - PORT=3000
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/earth_titan?schema=public
+      - JWT_SECRET=earth-titan-super-secret-jwt-key-2026
+      - JWT_EXPIRES_IN=7d
     volumes:
       - ./api:/app
       - /app/node_modules

@@ -5,6 +5,7 @@ import {
   PrismaClient,
   UserRole,
 } from '@prisma/client';
+import * as argon2 from 'argon2';
 
 const prisma = new PrismaClient();
 
@@ -286,6 +287,14 @@ function toUtcDate(iso: string): Date {
 }
 
 async function main() {
+  // Hash seeded user passwords with Argon2id before opening the DB transaction
+  const hashedUsers = await Promise.all(
+    USER_SEED.map(async (u) => ({
+      ...u,
+      passwordHash: await argon2.hash(u.passwordHash),
+    })),
+  );
+
   await prisma.$transaction(async (tx) => {
     // Clear dependent tables first so re-seeding is completely idempotent
     await tx.membership.deleteMany();
@@ -327,8 +336,8 @@ async function main() {
       });
     }
 
-    // 3. Seed Users (linked 1:N to home/assigned GymBranch)
-    for (const user of USER_SEED) {
+    // 3. Seed Users (linked 1:N to home/assigned GymBranch, passwords hashed with argon2)
+    for (const user of hashedUsers) {
       await tx.user.create({ data: user });
     }
 

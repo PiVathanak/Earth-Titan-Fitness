@@ -10,7 +10,11 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CreateMembershipDto } from './dto/create-membership.dto.js';
 import { RegisterMemberDto } from './dto/register-member.dto.js';
 import { UpdateMembershipDto } from './dto/update-membership.dto.js';
@@ -21,10 +25,12 @@ import type {
 } from './entities/membership.entity.js';
 import { MembershipsService } from './memberships.service.js';
 
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('memberships')
 export class MembershipsController {
   constructor(private readonly membershipsService: MembershipsService) {}
 
+  @Roles('customer', 'employee', 'admin')
   @Get()
   findAll(
     @Query('_expand') expand?: string,
@@ -44,6 +50,7 @@ export class MembershipsController {
     });
   }
 
+  @Roles('customer', 'employee', 'admin')
   @Get(':id')
   findOne(
     @Param('id', ParseIntPipe) id: number,
@@ -52,6 +59,7 @@ export class MembershipsController {
     return this.membershipsService.findOne(id, expand);
   }
 
+  @Roles('admin')
   @Post()
   create(
     @Body() createMembershipDto: CreateMembershipDto,
@@ -59,6 +67,7 @@ export class MembershipsController {
     return this.membershipsService.create(createMembershipDto);
   }
 
+  @Roles('admin')
   @Post('register')
   register(
     @Body() registerMemberDto: RegisterMemberDto,
@@ -68,6 +77,7 @@ export class MembershipsController {
     );
   }
 
+  @Roles('admin')
   @Patch(':id')
   update(
     @Param('id', ParseIntPipe) id: number,
@@ -76,6 +86,7 @@ export class MembershipsController {
     return this.membershipsService.update(id, updateMembershipDto);
   }
 
+  @Roles('admin')
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@Param('id', ParseIntPipe) id: number): Promise<void> {

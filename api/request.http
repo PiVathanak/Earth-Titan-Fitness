@@ -1,4 +1,7 @@
 @baseUrl = http://localhost:3000
+@adminToken = paste_admin_jwt_here
+@staffToken = paste_staff_jwt_here
+@customerToken = paste_customer_jwt_here
 
 ###############################################################################
 # HEALTH CHECK
@@ -6,6 +9,70 @@
 
 ### 0. Health Check (200 OK)
 GET {{baseUrl}}/
+
+###############################################################################
+# AUTH MODULE (/auth) — Argon2 + JWT
+###############################################################################
+
+### A1. Register New Customer (201 Created — hashes password with argon2 + issues starter ETF-XXXXX pass)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Nary Chea",
+  "email": "n.chea@titanathletics.io",
+  "password": "password123",
+  "branchId": 1,
+  "plan": "Titan Month-to-Month"
+}
+
+### A2. Login as Admin (200 OK — returns JWT token)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "command@titanathletics.io",
+  "password": "admin123",
+  "role": "admin"
+}
+
+### A3. Login as Staff / Employee (200 OK — returns JWT token)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "staff@titanathletics.io",
+  "password": "staff123",
+  "role": "employee"
+}
+
+### A4. Login as Customer with Gym ID (200 OK — returns JWT token)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "s.chan@titanathletics.io",
+  "password": "titan123",
+  "role": "customer",
+  "gymId": "ETF-89241"
+}
+
+### A5. Login Role Mismatch (403 Forbidden)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "s.chan@titanathletics.io",
+  "password": "titan123",
+  "role": "admin"
+}
+
+### A6. Current Authenticated User (200 OK)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{adminToken}}
+
+### A7. Current User Without Token (401 Unauthorized)
+GET {{baseUrl}}/auth/me
 
 ###############################################################################
 # BRANCHES MODULE (/branches)

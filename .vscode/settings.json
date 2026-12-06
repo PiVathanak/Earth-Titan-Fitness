@@ -3,5 +3,8 @@
     "*.css": "tailwindcss"
   },
   "css.lint.unknownAtRules": "ignore",
-  "prisma.pinToPrisma6": true
+  "prisma.pinToPrisma6": true,
+  "files.watcherExclude": {
+    "**/node_modules/.prisma/**": false
+  }
 }

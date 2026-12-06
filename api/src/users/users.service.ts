@@ -4,11 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { User as PrismaUser } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { isPrismaError } from '../prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
-import type { PublicUser, User, UserRole } from './entities/user.entity.js';
+import type { PublicUser, UserRole } from './entities/user.entity.js';
 
 function toPublicUser(row: PrismaUser): PublicUser {
   return {
@@ -20,13 +21,6 @@ function toPublicUser(row: PrismaUser): PublicUser {
   };
 }
 
-function toAuthLookupUser(row: PrismaUser): User {
-  return {
-    ...toPublicUser(row),
-    password: row.passwordHash,
-  };
-}
-
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -34,7 +28,7 @@ export class UsersService {
   async findAll(filters?: {
     role?: UserRole;
     email?: string;
-  }): Promise<Array<PublicUser | User>> {
+  }): Promise<PublicUser[]> {
     const hasEmailFilter =
       filters?.email !== undefined && filters.email.trim() !== '';
 
@@ -53,11 +47,6 @@ export class UsersService {
       orderBy: { id: 'asc' },
     });
 
-    if (hasEmailFilter) {
-      // Pre-Week-8 compatibility: frontend login queries GET /users?email=...
-      return rows.map(toAuthLookupUser);
-    }
-
     return rows.map(toPublicUser);
   }
 
@@ -71,12 +60,13 @@ export class UsersService {
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
     const email = dto.email.trim().toLowerCase();
+    const passwordHash = await argon2.hash(dto.password);
     try {
       const created = await this.prisma.user.create({
         data: {
           name: dto.name.trim(),
           email,
-          passwordHash: dto.password,
+          passwordHash,
           role: dto.role,
           ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
         },
@@ -98,6 +88,8 @@ export class UsersService {
   async update(id: number, dto: UpdateUserDto): Promise<PublicUser> {
     const email =
       dto.email !== undefined ? dto.email.trim().toLowerCase() : undefined;
+    const passwordHash =
+      dto.password !== undefined ? await argon2.hash(dto.password) : undefined;
 
     try {
       const updated = await this.prisma.user.update({
@@ -105,7 +97,7 @@ export class UsersService {
         data: {
           ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
           ...(email !== undefined ? { email } : {}),
-          ...(dto.password !== undefined ? { passwordHash: dto.password } : {}),
+          ...(passwordHash !== undefined ? { passwordHash } : {}),
           ...(dto.role !== undefined ? { role: dto.role } : {}),
           ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
         },
