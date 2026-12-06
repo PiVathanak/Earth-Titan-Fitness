@@ -25,6 +25,8 @@ function toEmployeeOutput(row: EmployeeWithBranch): Employee {
     name: row.name,
     role: row.role,
     branchId: row.branchId,
+    userId: row.userId,
+    createdById: row.createdById,
     branch: {
       id: row.branch.id,
       name: row.branch.name,

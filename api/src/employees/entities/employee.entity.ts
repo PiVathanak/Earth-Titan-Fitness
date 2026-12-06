@@ -8,5 +8,7 @@ export interface Employee {
   name: string;
   role: string;
   branchId: number;
+  userId?: number | null;
+  createdById?: number | null;
   branch?: EmployeeBranchSummary;
 }

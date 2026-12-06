@@ -24,6 +24,7 @@ export interface GymBranch {
   weekendOpeningTime: string; // HH:mm (Sat–Sun)
   weekendClosingTime: string; // HH:mm (Sat–Sun)
   is24Hours: boolean;
+  createdById?: number | null;
   amenities: Amenity[];
   holidaySchedule: HolidayEntry[];
 }

@@ -13,6 +13,7 @@ export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 export interface Membership {
   id: number;
   userId: number;
+  createdById?: number | null;
   membershipCode: string; // e.g. ETF-89241
   plan: MembershipPlan;
   registrationDate: string; // YYYY-MM-DD

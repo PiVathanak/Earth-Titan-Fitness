@@ -218,10 +218,10 @@ const USER_SEED = [
 ];
 
 const EMPLOYEE_SEED = [
-  { id: 1, name: 'Rithy Sok', role: 'staff', branchId: 1 },
-  { id: 2, name: 'Channary Kim', role: 'staff', branchId: 2 },
-  { id: 3, name: 'Vannak Pich', role: 'staff', branchId: 3 },
-  { id: 4, name: 'Nita Chhim', role: 'staff', branchId: 4 },
+  { id: 1, name: 'Rithy Sok', role: 'staff', branchId: 1, userId: 7, createdById: 8 },
+  { id: 2, name: 'Channary Kim', role: 'staff', branchId: 2, createdById: 8 },
+  { id: 3, name: 'Vannak Pich', role: 'staff', branchId: 3, createdById: 8 },
+  { id: 4, name: 'Nita Chhim', role: 'staff', branchId: 4, createdById: 8 },
 ];
 
 const MEMBERSHIP_SEED = [
@@ -332,16 +332,20 @@ async function main() {
       await tx.user.create({ data: user });
     }
 
-    // 4. Seed Employees (linked 1:N to assigned GymBranch, role = "staff")
+    // Link seeded branches to Admin #8 (Sovann Phan) as owner/creator
+    await tx.gymBranch.updateMany({ data: { createdById: 8 } });
+
+    // 4. Seed Employees (linked 1:N to assigned GymBranch, 1:0..1 to User account, owned by Admin #8)
     for (const employee of EMPLOYEE_SEED) {
       await tx.employee.create({ data: employee });
     }
 
-    // 5. Seed Memberships (linked 1:0..1 to User)
+    // 5. Seed Memberships (owned 1:0..1 by customer User, issued by Admin #8)
     for (const membership of MEMBERSHIP_SEED) {
       await tx.membership.create({
         data: {
           ...membership,
+          createdById: 8,
           registrationDate: toUtcDate(membership.registrationDate),
           expirationDate: toUtcDate(membership.expirationDate),
         },

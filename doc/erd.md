@@ -10,7 +10,11 @@ This ERD defines the PostgreSQL relational schema for **Earth-Titan Fitness** (M
 erDiagram
     GYM_BRANCH ||--o{ USER : "1:N home / assigned station"
     GYM_BRANCH ||--o{ EMPLOYEE : "1:N staffs"
-    USER ||--o| MEMBERSHIP : "1:0..1 holds"
+    USER ||--o| MEMBERSHIP : "1:0..1 owns subscription"
+    USER ||--o| EMPLOYEE : "1:0..1 staff account"
+    USER ||--o{ GYM_BRANCH : "1:N creates / manages"
+    USER ||--o{ MEMBERSHIP : "1:N issues / registers"
+    USER ||--o{ EMPLOYEE : "1:N creates / manages"
     GYM_BRANCH ||--o{ HOLIDAY_SCHEDULE : "1:N schedules"
     GYM_BRANCH ||--o{ BRANCH_AMENITY : "1:N includes"
     AMENITY ||--o{ BRANCH_AMENITY : "1:N available in"
@@ -20,13 +24,16 @@ erDiagram
         string name
         string email UK
         string password_hash
-        enum role "customer | employee | admin"
+        enum role "customer (default) | employee | admin"
         int branch_id FK "nullable (home or assigned branch)"
+        datetime created_at
+        datetime updated_at
     }
 
     MEMBERSHIP {
         int id PK
-        int user_id FK,UK "1:0..1 with USER"
+        int user_id FK,UK "1:0..1 owner (customer USER)"
+        int created_by_id FK "nullable creator (USER)"
         string membership_code UK "ETF-XXXXX"
         enum plan "Titan Month-to-Month | Titan Standard Iron | Titan Pro Black"
         date registration_date
@@ -45,6 +52,7 @@ erDiagram
         string weekend_opening_time "HH:mm"
         string weekend_closing_time "HH:mm"
         boolean is_24_hours
+        int created_by_id FK "nullable creator (admin USER)"
     }
 
     HOLIDAY_SCHEDULE {
@@ -73,6 +81,8 @@ erDiagram
         string name
         string role "default: staff"
         int branch_id FK
+        int user_id FK,UK "nullable linked staff USER"
+        int created_by_id FK "nullable creator (admin USER)"
     }
 ```
 
@@ -128,7 +138,9 @@ erDiagram
 
 | Relationship                        | Cardinality                         | Keys Involved                                                            | Rule in Earth-Titan Fitness                                                                                                                            |
 | ----------------------------------- | ----------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **`User` ↔ `Membership`**           | **`1 : 0..1`** (One-to-Zero-or-One) | `Membership.user_id` (`FK`, `UNIQUE` → `User.id`)                        | Each customer has at most one active/expired membership record; employees and admins have zero memberships.                                            |
+| **`User` ↔ `Membership` (Owner)**   | **`1 : 0..1`** (One-to-Zero-or-One) | `Membership.user_id` (`FK`, `UNIQUE` → `User.id`, `ON DELETE CASCADE`)   | Each customer **owns** at most one active/expired membership record; employees and admins have zero memberships.                                       |
+| **`User` ↔ `Employee` (Account)**   | **`1 : 0..1`** (One-to-Zero-or-One) | `Employee.user_id` (`FK`, `UNIQUE`, nullable → `User.id`)                | Links a staff roster entry to the employee's authenticated `User` account when present (`ON DELETE SET NULL`).                                         |
+| **`User` → Created Resources**      | **`1 : N`** (One-to-Many)           | `created_by_id` (`FK`, nullable → `User.id`, `ON DELETE SET NULL`)       | Tracks which `User` (typically an `admin`) created/owns each `GymBranch`, `Membership`, and `Employee` record.                                         |
 | **`GymBranch` → `User`**            | **`1 : N`** (One-to-Many)           | `User.branch_id` (`FK`, nullable → `GymBranch.id`)                       | **One** branch serves as the home registered branch or staff duty station for **many** users, while each user has at most one primary/assigned branch. |
 | **`GymBranch` → `HolidaySchedule`** | **`1 : N`** (One-to-Many)           | `HolidaySchedule.branch_id` (`FK` → `GymBranch.id`, `ON DELETE CASCADE`) | **One** gym branch has **many** national holiday schedule overrides (`regular`, `adjusted`, or `closed`).                                              |
 | **`GymBranch` ↔ `Amenity`**         | **`N : N`** (Many-to-Many)          | `BranchAmenity(branch_id, amenity_id)` composite `PK` + `FK`s            | **One** branch offers **many** amenities (e.g., _Powerlifting Pods_, _Olympic Platforms_), and **one** amenity is available across **many** branches.  |

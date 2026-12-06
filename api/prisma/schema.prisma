@@ -41,7 +41,9 @@ model GymBranch {
   weekendOpeningTime String            @map("weekend_opening_time") @db.VarChar(5)
   weekendClosingTime String            @map("weekend_closing_time") @db.VarChar(5)
   is24Hours          Boolean           @default(false) @map("is_24_hours")
-  users              User[]
+  createdById        Int?              @map("created_by_id")
+  createdBy          User?             @relation("CreatedBranches", fields: [createdById], references: [id], onDelete: SetNull)
+  users              User[]            @relation("BranchUsers")
   employees          Employee[]
   holidaySchedules   HolidaySchedule[]
   branchAmenities    BranchAmenity[]
@@ -50,24 +52,34 @@ model GymBranch {
 }
 
 model Employee {
-  id       Int       @id @default(autoincrement())
-  name     String    @db.VarChar(60)
-  role     String    @default("staff") @db.VarChar(30)
-  branchId Int       @map("branch_id")
-  branch   GymBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  id          Int       @id @default(autoincrement())
+  name        String    @db.VarChar(60)
+  role        String    @default("staff") @db.VarChar(30)
+  branchId    Int       @map("branch_id")
+  userId      Int?      @unique @map("user_id")
+  createdById Int?      @map("created_by_id")
+  branch      GymBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user        User?     @relation("EmployeeAccount", fields: [userId], references: [id], onDelete: SetNull)
+  createdBy   User?     @relation("CreatedEmployees", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@map("employees")
 }
 
 model User {
-  id           Int         @id @default(autoincrement())
-  name         String      @db.VarChar(60)
-  email        String      @unique @db.VarChar(120)
-  passwordHash String      @map("password_hash") @db.VarChar(255)
-  role         UserRole
-  branchId     Int?        @map("branch_id")
-  branch       GymBranch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  membership   Membership?
+  id                 Int          @id @default(autoincrement())
+  name               String       @db.VarChar(60)
+  email              String       @unique @db.VarChar(120)
+  passwordHash       String       @map("password_hash") @db.VarChar(255)
+  role               UserRole     @default(customer)
+  branchId           Int?         @map("branch_id")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at")
+  branch             GymBranch?   @relation("BranchUsers", fields: [branchId], references: [id], onDelete: SetNull)
+  membership         Membership?  @relation("UserMembership")
+  employeeProfile    Employee?    @relation("EmployeeAccount")
+  createdBranches    GymBranch[]  @relation("CreatedBranches")
+  createdMemberships Membership[] @relation("CreatedMemberships")
+  createdEmployees   Employee[]   @relation("CreatedEmployees")
 
   @@map("users")
 }
@@ -75,12 +87,14 @@ model User {
 model Membership {
   id               Int              @id @default(autoincrement())
   userId           Int              @unique @map("user_id")
+  createdById      Int?             @map("created_by_id")
   membershipCode   String           @unique @map("membership_code") @db.VarChar(9)
   plan             MembershipPlan
   registrationDate DateTime         @map("registration_date") @db.Date
   expirationDate   DateTime         @map("expiration_date") @db.Date
   status           MembershipStatus
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User             @relation("UserMembership", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy        User?            @relation("CreatedMemberships", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@map("memberships")
 }

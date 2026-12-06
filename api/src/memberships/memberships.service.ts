@@ -63,6 +63,7 @@ function toMembershipOutput(
   const base: Membership = {
     id: row.id,
     userId: row.userId,
+    createdById: row.createdById,
     membershipCode: row.membershipCode,
     plan: PRISMA_TO_PLAN[row.plan],
     registrationDate: toIsoDate(row.registrationDate),

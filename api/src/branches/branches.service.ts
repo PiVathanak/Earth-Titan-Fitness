@@ -49,6 +49,7 @@ function toBranchOutput(row: BranchWithRelations): GymBranch {
     weekendOpeningTime: row.weekendOpeningTime,
     weekendClosingTime: row.weekendClosingTime,
     is24Hours: row.is24Hours,
+    createdById: row.createdById,
     amenities: row.branchAmenities.map((item) => ({
       icon: item.amenity.icon,
       label: item.amenity.label,

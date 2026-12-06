@@ -18,6 +18,7 @@ export type MembershipDbStatus = 'active' | 'expired'
 export interface Membership {
   id: number
   userId: number
+  createdById?: number | null
   membershipCode: string
   plan: string
   registrationDate: string // YYYY-MM-DD
@@ -56,6 +57,7 @@ export interface GymBranch {
   weekendOpeningTime: string // HH:mm (Sat–Sun)
   weekendClosingTime: string
   is24Hours: boolean
+  createdById?: number | null
   amenities: Amenity[]
   holidaySchedule: HolidayEntry[]
 }
@@ -65,6 +67,8 @@ export interface Employee {
   name: string
   role: string // "staff"
   branchId: number
+  userId?: number | null
+  createdById?: number | null
   branch?: {
     id: number
     name: string
